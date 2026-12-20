@@ -12,6 +12,8 @@ All notable changes to browserbay are written here. The format follows [Keep a C
 - **Tunnels to a site's network.** A node with `BROWSERBAY_TUNNEL_ALLOW=ehr.local:443` opens TCP tunnels to the targets on that list, for an API key that the relay lets use one of the node's labels (`BROWSERBAY_TUNNEL_KEYS=ops:site-org1`). A service sends `CONNECT host:port` to the relay, with the key in `Proxy-Authorization` and the label in `X-Browserbay-Node-Label` (or as the Basic user name). TLS runs end to end to the target. The node refuses a name that resolves to a loopback, link-local, or metadata address. In Go: `DialTunnel` and `TunnelTransport`. The relay must be reached directly or through a load balancer that passes `CONNECT`.
 - **`BROWSERBAY_EXTRA_CA_FILE`**, a PEM file of certificate authorities that every slot's browser on the node trusts. The node gives Chromium the hash of each authority's public key, so a site signed by another unknown authority still fails. A chain that holds one of the keys is accepted with no other check, so use it only for an authority you control.
 
+- **Helm chart values for these settings:** `auth.enrollmentLabels` and `auth.enrollmentExclusive`, `relay.tunnelKeys`, `node.tunnelAllow`, `node.extraCa.*`, and `node.isolation` (before, set with `node.extraEnv`). The chart does not set `BROWSERBAY_HOST`, because the kubelet probes and the Service reach the pod on its own address.
+
 ### Security
 
 - **A node can no longer take another node's slots by claiming its label**, when its enrollment secret carries labels. Bind labels to each secret when nodes belong to different owners.

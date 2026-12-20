@@ -6,3 +6,10 @@ webBotAuth:
   agentUrl: https://browsers.example.com
   # Only rendered, never used: make a real key with `browserbay web-bot-auth`.
   key: 'not-a-real-key-the-chart-only-renders-it'
+node:
+  extraCa:
+    # Only rendered, never used.
+    certificates: |
+      -----BEGIN CERTIFICATE-----
+      bm90LWEtcmVhbC1jZXJ0aWZpY2F0ZQ==
+      -----END CERTIFICATE-----

@@ -2,11 +2,19 @@ node:
   relayUrl: https://browsers.example.com
   labels: [residential, eu]
   exclusive: true
+  isolation: process
+  tunnelAllow: [records.site.internal:443, '*.site.internal:8443', 10.20.0.5:443]
+  extraCa:
+    existingConfigMap: site-ca
   autoscaling:
     enabled: true
   networkPolicy:
     enabled: true
+auth:
+  enrollmentLabels: [residential, eu]
+  enrollmentExclusive: true
 relay:
+  tunnelKeys: ['default:residential+eu']
   ingress:
     enabled: true
     className: nginx
