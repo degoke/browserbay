@@ -147,7 +147,8 @@ type AcquireOptions struct {
 	// false can be asked for.
 	SignRequests *bool
 	// AllowHosts are the only hosts the slot's browser may reach: "name", "*.domain" or an IP address, each optionally with
-	// ":port". A name that resolves to a private, loopback or link-local address is refused. Only a box whose nodes run
+	// ":port". A name that resolves to a loopback, link-local or metadata address is refused. A name that resolves to a
+	// private address is refused too, unless the node sets BROWSERBAY_ALLOW_PRIVATE_HOSTS=true. Only a box whose nodes run
 	// BROWSERBAY_ISOLATION=process can do it: Acquire fails with [ErrUnsupported] otherwise, and with one older than the option.
 	AllowHosts []string
 }

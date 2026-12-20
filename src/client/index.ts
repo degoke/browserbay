@@ -78,8 +78,9 @@ export interface AcquireOptions {
   signRequests?: boolean
   /**
    * The only hosts the slot's browser may reach: `name`, `*.domain` or an IP address, each optionally with `:port`. A name that
-   * resolves to a private, loopback or link-local address is refused. Only a box whose nodes run `BROWSERBAY_ISOLATION=process`
-   * can; throws `UnsupportedError` otherwise.
+   * resolves to a loopback, link-local or metadata address is refused. A name that resolves to a private address is refused
+   * too, unless the node sets `BROWSERBAY_ALLOW_PRIVATE_HOSTS=true`. Only a box whose nodes run
+   * `BROWSERBAY_ISOLATION=process` can; throws `UnsupportedError` otherwise.
    */
   allowHosts?: string[]
 }

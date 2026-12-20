@@ -32,6 +32,7 @@ test('node settings: the defaults, and each of the node’s own settings read fr
     nodeId: 'laptop',
     maxContexts: 8,
     drainSeconds: 30,
+    allowPrivateHosts: false,
     profileDir: '/data/profile',
     display: 'host',
     hideWebdriver: true,
@@ -127,6 +128,26 @@ test('node settings: what the relay would refuse is refused here, at startup, wi
   assert.equal(parseNodeSettings({ BROWSERBAY_MAX_CONTEXTS: '' }).maxContexts, 5)
 })
 
+test('node settings: BROWSERBAY_ALLOW_PRIVATE_HOSTS is off unless set, and needs process isolation', () => {
+  assert.equal(parseNodeSettings({}).allowPrivateHosts, false)
+  for (const value of ['', '  ', 'false']) {
+    assert.equal(parseNodeSettings({ BROWSERBAY_ALLOW_PRIVATE_HOSTS: value }).allowPrivateHosts, false, value)
+  }
+  const on = { BROWSERBAY_ALLOW_PRIVATE_HOSTS: 'true', BROWSERBAY_ISOLATION: 'process' }
+  assert.equal(parseNodeSettings(on).allowPrivateHosts, true)
+  assert.throws(
+    () => parseNodeSettings({ BROWSERBAY_ALLOW_PRIVATE_HOSTS: 'true' }),
+    /BROWSERBAY_ALLOW_PRIVATE_HOSTS needs BROWSERBAY_ISOLATION=process/
+  )
+  for (const value of ['yes', '1', 'on']) {
+    assert.throws(
+      () => parseNodeSettings({ ...on, BROWSERBAY_ALLOW_PRIVATE_HOSTS: value }),
+      /BROWSERBAY_ALLOW_PRIVATE_HOSTS must be/,
+      value
+    )
+  }
+})
+
 test('a stand-alone node needs the relay address and a long enough enrollment secret', () => {
   const ok = parseNodeEnv({ BROWSERBAY_RELAY_URL: 'https://relay.example.com', BROWSERBAY_ENROLLMENT_SECRET: SECRET })
   assert.equal(ok.relayUrl, 'https://relay.example.com')
@@ -191,6 +212,17 @@ test('starting a node refuses, before anything is launched, what the operator ha
     await assert.rejects(
       startBrowserNode({ relayUrl: 'not a url', enrollmentSecret: SECRET, nodeId: 'n', executable: process.execPath }),
       (error) => error instanceof ConfigError
+    )
+    // A shared Chromium holds no slot to its allowed hosts, so private hosts would mean nothing there.
+    await assert.rejects(
+      startBrowserNode({
+        relayUrl: 'https://relay.example.com',
+        enrollmentSecret: SECRET,
+        nodeId: 'n',
+        executable: process.execPath,
+        allowPrivateHosts: true
+      }),
+      (error) => error instanceof ConfigError && /needs process isolation/.test(error.message)
     )
 
     // No Chromium in the place the image keeps it, and none named.

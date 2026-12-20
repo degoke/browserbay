@@ -34,6 +34,10 @@
  *                                            DevTools would otherwise turn on; 'keep' leaves it on
  *   BROWSERBAY_EXTRA_CA_FILE                 a PEM file of certificate authorities every slot's browser trusts, beyond the
  *                                            system's (matched by public key: a chain that holds one of them)
+ *   BROWSERBAY_ALLOW_PRIVATE_HOSTS           'true': a slot's allowHosts may name hosts that resolve to a private network address
+ *                                            (10/8, 172.16/12, 192.168/16, 100.64/10, fc00::/7), such as an EHR on this node's
+ *                                            own network. Loopback, link-local and metadata addresses stay refused. Needs
+ *                                            BROWSERBAY_ISOLATION=process (default: off)
  *   BROWSERBAY_TUNNEL_ALLOW                  comma-separated host:port targets this node opens TCP tunnels to, for an API key the
  *                                            relay lets tunnel to one of this node's labels (BROWSERBAY_TUNNEL_KEYS). Needs labels
  *   BROWSERBAY_PROFILE_DIR                   Chromium's profile (default: a fresh temporary directory); with
@@ -63,6 +67,8 @@ export interface NodeSettings {
   display: Display
   hideWebdriver: boolean
   trustedSpki: string[]
+  /** BROWSERBAY_ALLOW_PRIVATE_HOSTS: a slot's allowed name may resolve to a private network address. */
+  allowPrivateHosts: boolean
   /** BROWSERBAY_TUNNEL_ALLOW: the targets this node opens TCP tunnels to. Empty: it opens none. */
   tunnelAllow: string[]
   labels: string[]
@@ -156,6 +162,16 @@ export function parseNodeSettings(env: NodeJS.ProcessEnv = process.env): NodeSet
       'BROWSERBAY_NODE_EXCLUSIVE needs BROWSERBAY_NODE_LABELS: a node with no label could never be asked for.'
     )
   }
+  const allowPrivateText = (env.BROWSERBAY_ALLOW_PRIVATE_HOSTS ?? '').trim().toLowerCase() || 'false'
+  if (allowPrivateText !== 'true' && allowPrivateText !== 'false') {
+    throw new Error('BROWSERBAY_ALLOW_PRIVATE_HOSTS must be "true" or "false".')
+  }
+  const allowPrivateHosts = allowPrivateText === 'true'
+  if (allowPrivateHosts && isolation !== 'process') {
+    throw new Error(
+      'BROWSERBAY_ALLOW_PRIVATE_HOSTS needs BROWSERBAY_ISOLATION=process: only then is a slot held to its allowed hosts.'
+    )
+  }
   const tunnelAllow = parseTunnelAllow(env.BROWSERBAY_TUNNEL_ALLOW)
   if (tunnelAllow.length > 0 && labels.length === 0) {
     throw new Error(
@@ -166,6 +182,7 @@ export function parseNodeSettings(env: NodeJS.ProcessEnv = process.env): NodeSet
     nodeId,
     maxContexts,
     tunnelAllow,
+    allowPrivateHosts,
     drainSeconds,
     isolation,
     profileDir: env.BROWSERBAY_PROFILE_DIR || undefined,

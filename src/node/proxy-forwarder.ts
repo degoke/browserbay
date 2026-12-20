@@ -19,8 +19,9 @@
  *     a plain host name or address is refused, so what a client of the forwarder sends cannot become a header upstream.
  *
  * Held to a list of hosts (`allowHosts`), it refuses every other destination. Without a proxy it then connects itself: it resolves
- * an allowed name, and connects only to an address of it that is not private, loopback or link-local. An address the list
- * names itself is connected to as named.
+ * an allowed name, and connects only to an address of it that is not private, loopback or link-local. On a node whose operator
+ * allows private hosts (BROWSERBAY_ALLOW_PRIVATE_HOSTS), the name may resolve to a private network address, and loopback,
+ * link-local and metadata addresses stay refused. An address the list names itself is connected to as named.
  *
  * Nothing here logs an address a slot connected to, or a credential.
  */
@@ -30,7 +31,13 @@ import { connect as netConnect, createServer, isIP, type Server, type Socket } f
 import { connect as tlsConnect } from 'node:tls'
 import type { ProxySettings } from '../protocol.js'
 import { allows, canonicalHost, parseAllowEntry, type AllowEntry } from '../host-allowlist.js'
-import { isForbiddenIp, isPrivateAddress, parseProxyServer, type ProxyServer } from '../proxy-address.js'
+import {
+  isForbiddenIp,
+  isPrivateAddress,
+  isRefusedOnPrivateNetwork,
+  parseProxyServer,
+  type ProxyServer
+} from '../proxy-address.js'
 import type { RequestSigner } from '../web-bot-auth.js'
 import type { RunContext } from './scope.js'
 
@@ -48,8 +55,12 @@ export interface ProxyForwarderOptions {
   isForbidden?: (ip: string) => boolean
   /** The only destinations the slot may reach (`SlotOptions.allowHosts`). Needed when there is no proxy. */
   allowHosts?: string[]
+  /** An allowed name may resolve to a private network address (BROWSERBAY_ALLOW_PRIVATE_HOSTS). Default false. */
+  allowPrivateHosts?: boolean
   /** For tests: which addresses a name held to `allowHosts` may not resolve to. Defaults to private ranges and this machine. */
   isPrivate?: (ip: string) => boolean
+  /** For tests: how a connection to a destination with no proxy is opened. */
+  connect?: (host: string, port: number) => Socket
   /** How long a connection to the proxy, and its answer, may take (default 10 s). */
   connectTimeoutMs?: number
   /** The most connections one forwarder carries at once (default 256). */
@@ -191,7 +202,9 @@ export async function startProxyForwarder(
     logger = {},
     lookup = defaultLookup,
     isForbidden = isForbiddenIp,
-    isPrivate = isPrivateAddress,
+    allowPrivateHosts = false,
+    isPrivate = allowPrivateHosts ? isRefusedOnPrivateNetwork : isPrivateAddress,
+    connect: connectDirect = (host: string, port: number) => netConnect({ host, port }),
     connectTimeoutMs = 10_000,
     maxConnections = 256,
     bindHost: preferredHost
@@ -221,7 +234,7 @@ export async function startProxyForwarder(
     return !allowList || allows(allowList, destination.host, destination.portNumber)
   }
 
-  /** With no proxy: a connection to the destination itself, at an address that is not private unless the list named it. */
+  /** With no proxy: a connection to the destination itself, at an address `isPrivate` allows unless the list named it. */
   async function openDirect(destination: Destination): Promise<{ socket: Socket; ahead: Buffer }> {
     let address = destination.host
     if (!isIP(address)) {
@@ -236,7 +249,7 @@ export async function startProxyForwarder(
         connection.destroy()
         reject(new TunnelError(REPLY.unreachable, 'The host did not accept the connection in time'))
       }, connectTimeoutMs)
-      const connection = netConnect({ host: address, port: destination.portNumber })
+      const connection = connectDirect(address, destination.portNumber)
       connection.once('connect', () => {
         clearTimeout(timer)
         resolve(connection)

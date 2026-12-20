@@ -123,6 +123,30 @@ The node refuses a target that is not on its list. It resolves a name itself, an
   platforms refuse `CONNECT`. The client then fails with `ErrUnsupported`.
 </Aside>
 
+## Hold a site's browsers to its hosts
+
+A slot with `allowHosts` cannot reach a name that resolves to a private address. A site's systems, such as `ehr.local` at `10.0.0.5`, have private addresses. To hold a slot on the site's node to those systems:
+
+1. On the node, set:
+
+   ```sh
+   BROWSERBAY_ISOLATION=process
+   BROWSERBAY_ALLOW_PRIVATE_HOSTS=true
+   ```
+
+2. In the service, acquire the slot with the site's label and its hosts:
+
+   ```ts
+   const slot = await box.acquire({
+     runId: 'portal-1',
+     maxLifetimeSeconds: 600,
+     nodeLabels: ['site-org1'],
+     allowHosts: ['ehr.local']
+   })
+   ```
+
+The node then lists `private-hosts` in its features (`GET /v1/nodes`). An allowed name may resolve to 10/8, 172.16/12, 192.168/16, 100.64/10, or fc00::/7. The node still refuses a host that is not on the list. It also refuses loopback, link-local, and metadata addresses (169.254.169.254, fd00:ec2::254, 100.100.100.200), by name and by address.
+
 ## Revoking an enrollment secret
 
 1. Remove the entry from `BROWSERBAY_ENROLLMENT_SECRETS`.

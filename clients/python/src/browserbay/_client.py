@@ -418,8 +418,9 @@ class BrowserBay:
             whose browser it is. ``True`` needs a node that signs and ``False`` one that can leave a slot unsigned; left
             out (``None``), the node's own setting decides.
         :param allow_hosts: The only hosts the slot's browser may reach: ``name``, ``*.domain`` or an IP address, each
-            optionally with ``:port``. A name that resolves to a private, loopback or link-local address is refused. Only a
-            box whose nodes run ``BROWSERBAY_ISOLATION=process`` can.
+            optionally with ``:port``. A name that resolves to a loopback, link-local or metadata address is refused. A
+            name that resolves to a private address is refused too, unless the node sets
+            ``BROWSERBAY_ALLOW_PRIVATE_HOSTS=true``. Only a box whose nodes run ``BROWSERBAY_ISOLATION=process`` can.
         :raises NoCapacityError: The box stayed full for the whole wait.
         :raises UnsupportedError: Options were asked for and the box cannot give them (no node can, or the box is older
             than the options). A browser made without them is released first.

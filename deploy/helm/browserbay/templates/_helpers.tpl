@@ -88,6 +88,9 @@ app.kubernetes.io/component: {{ .component }}
 {{- if and .Values.auth.enrollmentExclusive (not .Values.auth.enrollmentLabels) -}}
 {{- fail "auth.enrollmentExclusive needs auth.enrollmentLabels" -}}
 {{- end -}}
+{{- if and .Values.node.allowPrivateHosts (ne .Values.node.isolation "process") -}}
+{{- fail "node.allowPrivateHosts needs node.isolation: process" -}}
+{{- end -}}
 {{- if and .Values.node.tunnelAllow (not .Values.node.labels) -}}
 {{- fail "node.tunnelAllow needs node.labels: a tunnel is asked for by a label of its node" -}}
 {{- end -}}
@@ -151,6 +154,10 @@ Service: a node refuses plain http to another machine unless that opt-in says th
 {{- with .Values.node.isolation }}
 - name: BROWSERBAY_ISOLATION
   value: {{ . | quote }}
+{{- end }}
+{{- if .Values.node.allowPrivateHosts }}
+- name: BROWSERBAY_ALLOW_PRIVATE_HOSTS
+  value: "true"
 {{- end }}
 {{- with .Values.node.tunnelAllow }}
 - name: BROWSERBAY_TUNNEL_ALLOW

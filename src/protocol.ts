@@ -67,6 +67,8 @@ export const NODE_FEATURE = {
   unsigned: 'unsigned',
   /** `SlotOptions.allowHosts`: the slot's browser reaches only those hosts. Only a node with a Chromium per slot has it. */
   allowHosts: 'allow-hosts',
+  /** An allowed host may resolve to a private network address on this node (BROWSERBAY_ALLOW_PRIVATE_HOSTS). No slot asks for it. */
+  privateHosts: 'private-hosts',
   /** The node opens TCP tunnels to the targets its operator lists (BROWSERBAY_TUNNEL_ALLOW): see `tunnel.open`. */
   tunnel: 'tunnel'
 } as const

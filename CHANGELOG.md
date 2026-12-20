@@ -6,6 +6,7 @@ All notable changes to browserbay are written here. The format follows [Keep a C
 
 ### Added
 
+- **`BROWSERBAY_ALLOW_PRIVATE_HOSTS`**, a node setting. With `true`, a slot's `allowHosts` may name hosts that resolve to a private network address: 10/8, 172.16/12, 192.168/16, 100.64/10, or fc00::/7. Use it on a node that exists to reach its own network, such as a hospital's EHR at `ehr.local`. Loopback, link-local, and metadata addresses stay refused (169.254.169.254, fd00:ec2::254, 100.100.100.200). A host not on the list stays refused. The setting needs `BROWSERBAY_ISOLATION=process`, and the node then advertises the `private-hosts` feature. A node without the setting works as before. Helm: `node.allowPrivateHosts`.
 - **API keys for tunnels only.** A quota of `0` in `BROWSERBAY_API_KEYS` (`ops:<sha256>:ops:0`) lets a key open the tunnels that `BROWSERBAY_TUNNEL_KEYS` grants it, and acquire no browser. Its acquires get `429 quota_exceeded` at once. `browserbay key ops --namespace ops --quota 0` prints such an entry. Quotas of 1 and more work as before.
 
 ## [0.4.0] - 2026-12-20

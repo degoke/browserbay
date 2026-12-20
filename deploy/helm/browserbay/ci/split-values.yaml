@@ -3,6 +3,7 @@ node:
   labels: [residential, eu]
   exclusive: true
   isolation: process
+  allowPrivateHosts: true
   tunnelAllow: [records.site.internal:443, '*.site.internal:8443', 10.20.0.5:443]
   extraCa:
     existingConfigMap: site-ca
