@@ -4,6 +4,10 @@ All notable changes to browserbay are written here. The format follows [Keep a C
 
 ## [Unreleased]
 
+### Fixed
+
+- **chromedp can drive a slot.** chromedp sends `Target.setDiscoverTargets` on every page session while it sets up a tab, and the node refused it with `-32601`. The hub now answers it on a page session, as it does at browser level. The session then gets `Target.targetCreated`, `targetInfoChanged`, and `targetDestroyed` for the targets of its own run only. `chromedp.WaitNewTarget` works too. The browser tests now run a real chromedp program (`test/chromedp`) on both isolations.
+
 ## [0.4.1] - 2026-12-20
 
 ### Added

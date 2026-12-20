@@ -54,6 +54,21 @@ browser, err := pw.Chromium.ConnectOverCDP(slot.CDPURL, playwright.BrowserTypeCo
 page, err := browser.Contexts()[0].NewPage() // the slot's own context
 ```
 
+With [chromedp](https://github.com/chromedp/chromedp) v0.21 or newer, connect through its `remote` package:
+
+```go
+allocCtx, cancel := remote.NewAllocator(ctx, slot.CDPURL, remote.NoModifyURL, remote.WithDialHTTPHeader(slot.Headers()))
+defer cancel()
+tab, cancelTab := chromedp.NewContext(allocCtx)
+defer cancelTab()
+if err := chromedp.Do(tab, chromedp.Navigate("https://example.com")); err != nil {
+	log.Fatal(err)
+}
+title, err := chromedp.Run(tab, chromedp.Title())
+```
+
+chromedp needs a box newer than 0.4.1. Version 0.4.1 and older refuse `Target.setDiscoverTargets` on the page session, and chromedp stops before it navigates.
+
 With a raw WebSocket library such as gorilla/websocket, `slot.Headers()` returns an `http.Header`:
 
 ```go

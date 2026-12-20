@@ -555,6 +555,89 @@ test('target discovery is limited to the run’s context', async () => {
   assert.equal(b.client.events('Target.targetCreated').length, 0, 'a client that did not ask hears nothing')
 })
 
+test('a page session may ask for target events, answered by the hub, and hears only of its own run’s targets', async () => {
+  const world = await setup()
+  const a = await controller(world, 'a')
+  const b = await controller(world, 'b')
+  world.fake.createTarget({ browserContextId: a.contextId })
+  const theirs = world.fake.createTarget({ browserContextId: b.contextId })
+  await world.fake.flush()
+  await a.attach()
+  await b.attach()
+  const session = a.client.attachedSessions()[0]
+  const ownTargets = () =>
+    [...world.fake.targets.values()].filter((t) => t.browserContextId === a.contextId).map((t) => t.targetId)
+  const onSession = (method: string) =>
+    a.client
+      .events(method)
+      .filter((event) => event.sessionId === session)
+      .map((event) => event.params.targetInfo?.targetId ?? event.params.targetId)
+
+  // What chromedp sends on every page session while it sets the tab up.
+  const answer = await a.client.call('Target.setDiscoverTargets', { discover: true }, session)
+  assert.deepEqual(answer.result, {})
+  assert.equal(answer.sessionId, session)
+  assert.equal(
+    world.fake.commands('Target.setDiscoverTargets').length,
+    1,
+    'only the hub’s own: the client’s is not passed on'
+  )
+  assert.deepEqual(onSession('Target.targetCreated'), ownTargets())
+
+  // A popup of the page (what chromedp.WaitNewTarget waits for), and a new target in the other run.
+  const popup = world.fake.openPopup(session)
+  world.fake.createTarget({ browserContextId: b.contextId })
+  await world.fake.flush()
+  assert.ok(onSession('Target.targetCreated').includes(popup))
+  assert.equal(
+    a.client.events('Target.targetCreated').find((event) => event.params.targetInfo.targetId === popup)!.params
+      .targetInfo.openerId,
+    world.fake.sessions.get(session)!.targetId
+  )
+  assert.deepEqual(onSession('Target.targetCreated'), ownTargets(), 'never another run’s target')
+  await a.client.call('Target.closeTarget', { targetId: popup })
+  assert.deepEqual(onSession('Target.targetDestroyed'), [popup])
+
+  const seen = a.client.inbox.flatMap((m) => [m.params?.targetInfo?.targetId, m.params?.targetId]).filter(Boolean)
+  assert.ok(!seen.includes(theirs), 'the other run’s targets are never named')
+  assert.equal(
+    a.client.events('Target.targetCreated').filter((event) => !event.sessionId).length,
+    0,
+    'browser-level discovery stays off until asked for there'
+  )
+  assert.equal(b.client.events('Target.targetCreated').length, 0, 'a client that did not ask hears nothing')
+  assert.deepEqual(world.warnings, [])
+
+  const heard = onSession('Target.targetCreated').length
+  await a.client.call('Target.setDiscoverTargets', { discover: false }, session)
+  world.fake.createTarget({ browserContextId: a.contextId })
+  await world.fake.flush()
+  assert.equal(onSession('Target.targetCreated').length, heard, 'turned off, it is quiet again')
+})
+
+test('a page session’s target events end with the session, and another client’s session cannot ask for them', async () => {
+  const world = await setup()
+  const a = await controller(world, 'a')
+  world.fake.createTarget({ browserContextId: a.contextId })
+  await world.fake.flush()
+  await a.attach()
+  const session = a.client.attachedSessions()[0]
+  const other = connect(world.scope, world.fake, 'a')
+  const refused = await other.call('Target.setDiscoverTargets', { discover: true }, session)
+  assert.equal(refused.error.code, -32001, 'a session that is not the client’s own')
+
+  await a.client.call('Target.setDiscoverTargets', { discover: true }, session)
+  await a.client.call('Target.detachFromTarget', { sessionId: session }, session)
+  const count = a.client.inbox.filter((m) => m.sessionId === session && m.method === 'Target.targetCreated').length
+  world.fake.createTarget({ browserContextId: a.contextId })
+  await world.fake.flush()
+  assert.equal(
+    a.client.inbox.filter((m) => m.sessionId === session && m.method === 'Target.targetCreated').length,
+    count,
+    'a detached session hears nothing more'
+  )
+})
+
 test('ending a run closes its clients and disposes its context', async () => {
   const world = await setup()
   const { fake, scope } = world
