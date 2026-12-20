@@ -4,6 +4,10 @@ All notable changes to browserbay are written here. The format follows [Keep a C
 
 ## [Unreleased]
 
+### Fixed
+
+- **`chromedp.WaitNewTarget` could miss a popup.** The hub attaches to each new tab for a moment. While it held a popup, target events reported `attached: true`, and chromedp skips an attached target. The program then waited until its deadline. Target events, `Target.getTargets`, and `Target.getTargetInfo` now count only the sessions of clients in `attached`.
+
 ## [0.4.2] - 2026-12-20
 
 ### Fixed

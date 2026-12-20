@@ -615,6 +615,40 @@ test('a page session may ask for target events, answered by the hub, and hears o
   assert.equal(onSession('Target.targetCreated').length, heard, 'turned off, it is quiet again')
 })
 
+test('a target counts as attached only when a client is, not while the hub holds a new tab for a moment', async () => {
+  const world = await setup()
+  const { contextId } = await world.scope.createRun('a')
+  // As chromedp works: no auto-attach at browser level, a session on its tab, and target events on that session.
+  const a = connect(world.scope, world.fake, 'a')
+  const tab = world.fake.createTarget({ browserContextId: contextId })
+  await world.fake.flush()
+  const session = (await a.call('Target.attachToTarget', { targetId: tab, flatten: true })).result.sessionId
+  await a.call('Target.setDiscoverTargets', { discover: true }, session)
+  await a.call('Target.setDiscoverTargets', { discover: true })
+
+  // The popup's page commits while the hub still holds it: the event must not read as attached.
+  const popup = world.fake.openPopup(session)
+  world.fake.navigateTarget(popup, 'https://a/popup')
+  await world.fake.flush()
+  const changes = (sessionId?: string) =>
+    a
+      .events('Target.targetInfoChanged')
+      .filter((event) => event.sessionId === sessionId && event.params.targetInfo.url === 'https://a/popup')
+      .map((event) => event.params.targetInfo.attached)
+  assert.deepEqual(changes(session), [false], 'on the page session, as chromedp.WaitNewTarget reads it')
+  assert.deepEqual(changes(undefined), [false], 'at browser level too')
+  assert.equal((await a.call('Target.getTargetInfo', { targetId: popup })).result.targetInfo.attached, false)
+
+  // A client's own session does count.
+  await a.call('Target.attachToTarget', { targetId: popup, flatten: true })
+  world.fake.navigateTarget(popup, 'https://a/popup')
+  await world.fake.flush()
+  assert.deepEqual(changes(session), [false, true])
+  const listed = (await a.call('Target.getTargets')).result.targetInfos.find((t: any) => t.targetId === popup)
+  assert.equal(listed.attached, true)
+  assert.deepEqual(world.warnings, [])
+})
+
 test('a page session’s target events end with the session, and another client’s session cannot ask for them', async () => {
   const world = await setup()
   const a = await controller(world, 'a')

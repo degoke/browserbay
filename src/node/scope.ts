@@ -162,7 +162,7 @@ interface SessionRecord {
   owner: Client
   paused: boolean
   parent?: string
-  /** The tab this session is on, for a session the hub handed out for a new tab. */
+  /** The target this session is on. */
   targetId?: string
   /**
    * Set while the hub is setting the tab up to sign its requests: nothing the client sends on this session (and not the resume
@@ -470,6 +470,16 @@ export function createCdpScope({
     contextId !== undefined &&
     (contextId === client.contextId || Boolean(runs.get(client.runKey)?.contexts.has(contextId)))
 
+  /**
+   * A target as clients see it: `attached` counts their sessions, not the hub's own. The hub attaches to every new tab for a
+   * moment, and chromedp's WaitNewTarget skips a popup that is attached.
+   */
+  function asSeen(info: TargetInfo): TargetInfo {
+    if (!info.attached) return info
+    for (const record of sessions.values()) if (record.targetId === info.targetId) return info
+    return { ...info, attached: false }
+  }
+
   const runOf = (contextId: string | undefined) => {
     const runKey = contextId === undefined ? undefined : contextToRun.get(contextId)
     return runKey === undefined ? undefined : runs.get(runKey)
@@ -579,10 +589,14 @@ export function createCdpScope({
   function fanOutDiscovery(contextId: string | undefined, text: string, message: CdpMessage) {
     const run = runOf(contextId)
     if (!run) return
-    for (const client of run.clients) if (client.discover) client.sendRaw(text)
+    const info = message.params?.targetInfo as TargetInfo | undefined
+    const seen = info && asSeen(info)
+    const params = seen === info ? message.params : { ...message.params, targetInfo: seen }
+    const raw = params === message.params ? text : JSON.stringify({ method: message.method, params })
+    for (const client of run.clients) if (client.discover) client.sendRaw(raw)
     for (const [sessionId, record] of sessions) {
       if (record.discover && run.clients.has(record.owner)) {
-        record.owner.send({ method: message.method, params: message.params, sessionId })
+        record.owner.send({ method: message.method, params, sessionId })
       }
     }
   }
@@ -638,7 +652,8 @@ export function createCdpScope({
       sessions.set(params.sessionId, {
         owner: record.owner,
         paused: Boolean(params.waitingForDebugger),
-        parent: message.sessionId
+        parent: message.sessionId,
+        targetId: params.targetInfo?.targetId
       })
     }
     record.owner.sendRaw(text)
@@ -676,7 +691,7 @@ export function createCdpScope({
         if (client.discover) {
           for (const info of targets.values()) {
             if (ownsContext(client, info.browserContextId)) {
-              client.send({ method: 'Target.targetCreated', params: { targetInfo: info } })
+              client.send({ method: 'Target.targetCreated', params: { targetInfo: asSeen(info) } })
             }
           }
         }
@@ -686,9 +701,9 @@ export function createCdpScope({
         return forward(client, message, {
           transform: (result) => ({
             ...result,
-            targetInfos: (result.targetInfos ?? []).filter((info: TargetInfo) =>
-              ownsContext(client, info.browserContextId)
-            )
+            targetInfos: (result.targetInfos ?? [])
+              .filter((info: TargetInfo) => ownsContext(client, info.browserContextId))
+              .map(asSeen)
           })
         })
 
@@ -700,7 +715,10 @@ export function createCdpScope({
 
       case 'Target.getTargetInfo':
         if (params.targetId === undefined) return forward(client, message)
-        return ownsTarget(params.targetId) ? forward(client, message) : notFound()
+        if (!ownsTarget(params.targetId)) return notFound()
+        return forward(client, message, {
+          transform: (result) => (result.targetInfo ? { ...result, targetInfo: asSeen(result.targetInfo) } : result)
+        })
 
       case 'Target.createTarget': {
         if (params.browserContextId !== undefined && !ownsContext(client, params.browserContextId)) return notFound()
@@ -725,7 +743,9 @@ export function createCdpScope({
         return forward(client, message, {
           params: { targetId: params.targetId, flatten: true },
           after: (result) => {
-            if (result.sessionId) sessions.set(result.sessionId, { owner: client, paused: false })
+            if (result.sessionId) {
+              sessions.set(result.sessionId, { owner: client, paused: false, targetId: params.targetId })
+            }
           },
           orphan: (result) => {
             if (result.sessionId) request('Target.detachFromTarget', { sessionId: result.sessionId }).catch(ignore)
@@ -871,7 +891,7 @@ export function createCdpScope({
         request('Target.detachFromTarget', { sessionId: attached.sessionId }).catch(ignore)
         return
       }
-      sessions.set(attached.sessionId, { owner: client, paused: false })
+      sessions.set(attached.sessionId, { owner: client, paused: false, targetId: info.targetId })
       client.send({
         method: 'Target.attachedToTarget',
         params: {
@@ -965,7 +985,7 @@ export function createCdpScope({
       if (record.discover) {
         for (const info of targets.values()) {
           if (ownsContext(client, info.browserContextId)) {
-            client.send({ method: 'Target.targetCreated', params: { targetInfo: info }, sessionId })
+            client.send({ method: 'Target.targetCreated', params: { targetInfo: asSeen(info) }, sessionId })
           }
         }
       }
