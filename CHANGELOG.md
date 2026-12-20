@@ -4,6 +4,8 @@ All notable changes to browserbay are written here. The format follows [Keep a C
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-20
+
 ### Added
 
 - **`BROWSERBAY_ALLOW_PRIVATE_HOSTS`**, a node setting. With `true`, a slot's `allowHosts` may name hosts that resolve to a private network address: 10/8, 172.16/12, 192.168/16, 100.64/10, or fc00::/7. Use it on a node that exists to reach its own network, such as a hospital's EHR at `ehr.local`. Loopback, link-local, and metadata addresses stay refused (169.254.169.254, fd00:ec2::254, 100.100.100.200). A host not on the list stays refused. The setting needs `BROWSERBAY_ISOLATION=process`, and the node then advertises the `private-hosts` feature. A node without the setting works as before. Helm: `node.allowPrivateHosts`.
@@ -116,7 +118,8 @@ First release.
 - **Docker images**, `ghcr.io/degoke/browserbay` (Chromium included) and `ghcr.io/degoke/browserbay-relay`, and a Compose file.
 - A protocol version check between the relay and its nodes.
 
-[Unreleased]: https://github.com/degoke/browserbay/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/degoke/browserbay/compare/v0.4.1...HEAD
+[0.4.1]: https://github.com/degoke/browserbay/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/degoke/browserbay/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/degoke/browserbay/compare/v0.2.2...v0.3.0
 [0.2.2]: https://github.com/degoke/browserbay/compare/v0.2.1...v0.2.2
