@@ -280,6 +280,12 @@ export function createFakeChromium() {
       const opener = targets.get(sessions.get(sessionId)!.targetId)!
       return createTarget({ url: 'about:blank', browserContextId: opener.browserContextId, openerId: opener.targetId })
     },
+    /** A target's page commits a new URL. */
+    navigateTarget(targetId: string, url: string) {
+      const target = targets.get(targetId)!
+      target.url = url
+      if (discover) emit('Target.targetInfoChanged', { targetInfo: info(target) })
+    },
     /** A frame or worker attached under a page session that asked for auto-attach. Announced on the parent session. */
     addChildSession(parentSessionId: string, { type = 'iframe' }: { type?: string } = {}) {
       const parent = sessions.get(parentSessionId)!

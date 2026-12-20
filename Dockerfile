@@ -52,14 +52,16 @@ FROM node:24-bookworm-slim AS box
 ARG PLAYWRIGHT_VERSION=1.62.1
 ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
 
-# Install full Chromium (not the headless shell) and its system libraries, then drop what this image never uses.
+# Install full Chromium (not the headless shell) and its system libraries, then drop what this image never uses. The download
+# is tried three times: under emulation (the arm64 build) it is slow, and the download server has dropped it.
 RUN mkdir /tmp/pw && cd /tmp/pw \
   && npm init -y >/dev/null \
   && npm install --no-audit --no-fund playwright@${PLAYWRIGHT_VERSION} \
-  && npx playwright install --with-deps chromium \
+  && npx playwright install-deps chromium \
+  && for try in 1 2 3; do npx playwright install --no-shell chromium && break; [ "$try" = 3 ] && exit 1; sleep 30; done \
   && rm -rf /ms-playwright/ffmpeg-* /ms-playwright/chromium_headless_shell-* /tmp/pw /var/lib/apt/lists/* /root/.npm
 
-# A failed download must fail the build, not ship a browser-less image. The same goes for the virtual display: `--with-deps`
+# A failed download must fail the build, not ship a browser-less image. The same goes for the virtual display: `install-deps`
 # installs Xvfb along with Chromium's libraries, and a node on `xvfb` (the default below) does not start without it.
 RUN test -n "$(find /ms-playwright -maxdepth 3 -name chrome -type f | head -1)" && command -v Xvfb
 
