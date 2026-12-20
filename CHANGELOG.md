@@ -4,6 +4,10 @@ All notable changes to browserbay are written here. The format follows [Keep a C
 
 ## [Unreleased]
 
+### Added
+
+- **API keys for tunnels only.** A quota of `0` in `BROWSERBAY_API_KEYS` (`ops:<sha256>:ops:0`) lets a key open the tunnels that `BROWSERBAY_TUNNEL_KEYS` grants it, and acquire no browser. Its acquires get `429 quota_exceeded` at once. `browserbay key ops --namespace ops --quota 0` prints such an entry. Quotas of 1 and more work as before.
+
 ## [0.4.0] - 2026-12-20
 
 ### Added

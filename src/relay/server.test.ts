@@ -754,7 +754,7 @@ test('API keys: name:sha256[:namespace[:quota]] entries, each name, hash and nam
     `bad name:${h1}`,
     `ci:${h1}:bad ns`,
     `ci:${h1}::5`,
-    `ci:${h1}:ns:0`,
+    `ci:${h1}:ns:-1`,
     `ci:${h1}:ns:many`,
     `ci:${h1}:ns:5:extra`,
     `ci:${h1},ci:${h2}`,
@@ -792,8 +792,16 @@ test('API key settings: the plain key and the keyed list combine, and one of the
   assert.deepEqual(parseRelayConfig({ ...keyed, ...secrets }).apiKeys.length, 1)
   assert.throws(() => parseBoxConfig({ BROWSERBAY_API_KEY: '' }), /BROWSERBAY_API_KEY: Required/)
   // The quota rule is the one `browserbay key` uses: a whole number, and a namespace to count in.
-  assert.throws(() => parseApiKeys(`ci:${hashToken('c')}:ci:1000000`), /whole number of 1 or more/)
+  assert.throws(() => parseApiKeys(`ci:${hashToken('c')}:ci:1000000`), /whole number of 0 or more/)
   assert.throws(() => parseApiKeys(`ci:${hashToken('c')}::5`), /needs a namespace/)
+  // A quota of 0 is a key for tunnels only; it still needs a namespace, and other spellings of a number are refused.
+  assert.deepEqual(parseApiKeys(`ops:${hashToken('o')}:ops:0`), [
+    { id: 'ops', sha256: hashToken('o'), namespace: 'ops', maxSlots: 0 }
+  ])
+  assert.deepEqual(parseApiKeys(`ci:${hashToken('c')}:ci:1`)[0]!.maxSlots, 1)
+  assert.throws(() => parseApiKeys(`ops:${hashToken('o')}::0`), /needs a namespace/)
+  for (const quota of ['00', '01', '-1', '1.5'])
+    assert.throws(() => parseApiKeys(`ci:${hashToken('c')}:ci:${quota}`), /whole number of 0 or more/, quota)
   assert.throws(() => createRelayServer({ enrollmentSecrets: ENROLLMENTS }), /apiKey/)
 })
 

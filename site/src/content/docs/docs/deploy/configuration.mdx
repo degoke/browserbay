@@ -63,6 +63,7 @@ It prints the key for the service (its client's `apiKey`) and the entry for the 
 
 - **`namespace`** confines the key. It can only create slots whose run id starts with `<namespace>:` (a client does this when it is made with the same `namespace`; anything else is `403`), it only lists and releases such slots, and it cannot list nodes. A key without a namespace sees and releases everything: that is the operator's key.
 - **`quota`** (it needs a namespace) is the most slots the namespace may hold at once, counting browsers still being created. The next request is refused at once with `429`; it does not wait for a slot to free up.
+- A **quota of `0`** makes a key for tunnels only. The key opens the tunnels that `BROWSERBAY_TUNNEL_KEYS` grants it, and every acquire with it gets `429` at once. See [Open tunnels to a site's network](/docs/deploy/split/#open-tunnels-to-a-sites-network).
 - Names, hashes and namespaces must each be unique across the entries.
 - Slot tokens are unchanged: whoever holds a slot's token can drive that slot, whatever key made it.
 
@@ -89,7 +90,7 @@ createBrowserBay({ url, apiKey: process.env.BROWSERBAY_API_KEY, namespace: 'bill
 ```
 
 - The first field is a name for the key. The relay uses it in its logs, so it can be anything that is easy to recognise: `billing`, `billing-production`. It may contain letters, digits, `_`, `.` and `-`.
-- The third field, the namespace, must be the word the service's client is made with. The fourth, the quota, is optional, so `billing:<hash>:billing` is a valid entry too. A quota needs a namespace.
+- The third field, the namespace, must be the word the service's client is made with. The fourth, the quota, is optional, so `billing:<hash>:billing` is a valid entry too. A quota is a whole number, 0 or more, and needs a namespace.
 - The relay only holds the hash, so it cannot check how strong the key is. Make it at least 16 random characters: `openssl rand -base64 24` makes one.
 
 ## Isolation: a shared Chromium, or one per slot

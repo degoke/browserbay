@@ -97,7 +97,7 @@ slot, err := box.Acquire(ctx, browserbay.AcquireOptions{
 - **Zero means the default.** To ask for the opposite use `browserbay.NoWait` (do not wait for a free slot), `browserbay.NoGrace` (reap slots of any age) and `browserbay.NoRetryDelay`.
 - **Every call takes a `context.Context`.** Cancel it to stop waiting.
 - **Redirects.** The default HTTP client refuses redirects to another host, because Go forwards custom headers such as the slot token on them. A client you supply is used as it is.
-- **Errors.** `errors.Is(err, browserbay.ErrNoCapacity)` for a full box, `ErrQuotaExceeded` when the API key's quota is used up (answered at once, without waiting), `ErrForbidden` when the key is confined to another namespace (make the client with the matching `Namespace`), `ErrInvalidArgument` for options refused before anything is sent, `ErrUntrustedBox` for a stored slot naming a box you have not allowed, and `errors.As(err, &apiErr)` with `var apiErr *browserbay.Error` for the HTTP status of anything else.
+- **Errors.** `errors.Is(err, browserbay.ErrNoCapacity)` for a full box, `ErrQuotaExceeded` when the API key's quota is used up or is 0 (answered at once, without waiting), `ErrForbidden` when the key is confined to another namespace (make the client with the matching `Namespace`), `ErrInvalidArgument` for options refused before anything is sent, `ErrUntrustedBox` for a stored slot naming a box you have not allowed, and `errors.As(err, &apiErr)` with `var apiErr *browserbay.Error` for the HTTP status of anything else.
 
 A saved slot is the same JSON as the Node and Python clients write, so any of the three can revive the others' slots. See [Hand off and clean up](/docs/guides/hand-off/).
 

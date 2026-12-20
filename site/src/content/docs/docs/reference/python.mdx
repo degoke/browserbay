@@ -99,7 +99,7 @@ slot = box.acquire(
 )
 ```
 
-A key whose quota is used up is a `QuotaExceededError` (status 429, answered at once), and a key confined to another namespace is a `ForbiddenError` (403): make the client with the matching `namespace`. Both are subclasses too.
+A key whose quota is used up, or is 0, is a `QuotaExceededError` (status 429, answered at once), and a key confined to another namespace is a `ForbiddenError` (403): make the client with the matching `namespace`. Both are subclasses too.
 
 ```python
 from browserbay import BrowserBayError, NoCapacityError

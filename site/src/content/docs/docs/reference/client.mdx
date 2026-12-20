@@ -83,7 +83,7 @@ NodeSummary = { nodeId, maxContexts, contexts, draining, lastSeenAt, features?, 
 
 `NoCapacityError` extends it, with status `503`. Every node is full, or none is connected.
 
-`QuotaExceededError` extends it, with status `429`: the API key's quota of browsers is used up. It is answered at once, without waiting.
+`QuotaExceededError` extends it, with status `429`: the API key's quota of browsers is used up, or is `0`. It is answered at once, without waiting.
 
 `ForbiddenError` extends it, with status `403`: the API key is confined to a namespace and the run id is outside it. Make the client with the matching `namespace`. A confined key also cannot list nodes.
 

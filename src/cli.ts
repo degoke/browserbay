@@ -69,7 +69,8 @@ function makeKey(args: string[]) {
   const entry = [name, hash, options.namespace ?? '', options.quota ?? ''].join(':').replace(/:+$/, '')
   console.log(`Give the service:  BROWSERBAY_API_KEY=${value}   (as the client's apiKey)`)
   console.log(`Give the relay:    BROWSERBAY_API_KEYS=${entry}   (comma-separate several)`)
-  if (options.namespace) console.log(`The service must create its browsers with namespace "${options.namespace}".`)
+  if (options.quota === '0') console.log('This key acquires no browser. Grant it tunnels with BROWSERBAY_TUNNEL_KEYS.')
+  else if (options.namespace) console.log(`The service must create its browsers with namespace "${options.namespace}".`)
 }
 
 /**

@@ -142,6 +142,51 @@ test('a name the node allows is resolved on the node, and may be on the site’s
   assert.equal(await roundTrip(socket, 'GET /fhir/Patient'), 'GET /fhir/Patient')
 })
 
+test('a key with quota 0 opens the tunnels its grant allows and acquires no slot', async () => {
+  const target = await echoServer()
+  // Read from the settings an operator writes, so the parse of `:0` is part of what is tested.
+  const config = parseRelayConfig({
+    BROWSERBAY_API_KEYS: `ops:${hashToken(OPS_KEY)}:ops:0`,
+    BROWSERBAY_TUNNEL_KEYS: 'ops:site-org1',
+    BROWSERBAY_ENROLLMENT_SECRETS: `org1:${hashToken(SECRET)}:site-org1:exclusive`
+  })
+  assert.deepEqual(config.apiKeys, [{ id: 'ops', sha256: hashToken(OPS_KEY), namespace: 'ops', maxSlots: 0 }])
+  const relay = createRelayServer({
+    apiKeys: config.apiKeys,
+    tunnelKeys: config.tunnelKeys,
+    enrollmentSecrets: config.enrollmentSecrets
+  })
+  const port = await relay.listen(0, '127.0.0.1')
+  let created = 0
+  const agent = startAgent({
+    relayUrl: `http://127.0.0.1:${port}`,
+    enrollmentSecret: SECRET,
+    nodeId: 'org1-node',
+    scope: { ...noBrowsers, createRun: async () => void created++ },
+    features: ['tunnel'],
+    labels: ['site-org1'],
+    maxContexts: 5,
+    exclusive: true,
+    tunnel: createTunnelHost({ allow: [`127.0.0.1:${target}`] })
+  })
+  cleanups.push(() => relay.close())
+  cleanups.push(() => agent.close())
+  await agent.whenConnected()
+
+  const acquire = await fetch(`http://127.0.0.1:${port}/v1/slots`, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${OPS_KEY}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ runId: 'ops:sync', maxLifetimeSeconds: 600, nodeLabels: ['site-org1'], waitMs: 5000 })
+  })
+  assert.equal(acquire.status, 429)
+  assert.equal(((await acquire.json()) as { error: string }).error, 'quota_exceeded')
+  assert.equal(created, 0, 'the node was never asked for a browser')
+
+  const { status, socket } = await connectThrough(port, `127.0.0.1:${target}`, bearer(OPS_KEY, 'site-org1'))
+  assert.equal(status, 200)
+  assert.equal(await roundTrip(socket, 'GET /fhir/Patient'), 'GET /fhir/Patient')
+})
+
 test('a node’s tunnel host: a name may resolve to a private address, never to loopback or link-local', async () => {
   const host = (addresses: string[]) =>
     createTunnelHost({ allow: ['ehr.local:443'], lookup: async () => addresses, connectTimeoutMs: 200 })

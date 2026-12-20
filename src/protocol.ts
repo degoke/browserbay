@@ -33,12 +33,12 @@ export const NODE_PROTOCOL_VERSION = 1
 const NAME_CHARS = '[\\w.-]'
 export const NAME_PATTERN = new RegExp(`^${NAME_CHARS}+$`)
 
-/** A key's quota of slots: a whole number of 1 or more, up to six digits. */
-export const QUOTA_PATTERN = /^[1-9]\d{0,5}$/
+/** A key's quota of slots: a whole number up to six digits. `0` is a key that opens tunnels and takes no slot. */
+export const QUOTA_PATTERN = /^(0|[1-9]\d{0,5})$/
 
 /** Why a key's quota cannot be used, or undefined. Shared by the relay's settings and `browserbay key`. */
 export function quotaProblem(quota: string, namespace: string | undefined) {
-  if (!QUOTA_PATTERN.test(quota)) return 'a quota must be a whole number of 1 or more'
+  if (!QUOTA_PATTERN.test(quota)) return 'a quota must be a whole number of 0 or more'
   if (!namespace) return "a quota needs a namespace: it counts that namespace's slots"
   return undefined
 }

@@ -124,7 +124,7 @@ export interface ReapOptions {
 export interface BrowserBay {
   /**
    * Takes a browser. Throws `NoCapacityError` when the box stays full for the whole wait, `QuotaExceededError` when the key's
-   * quota is used up, and `ForbiddenError` when the key may not use this run id (it is confined to another namespace).
+   * quota is used up (or is 0), and `ForbiddenError` when the key may not use this run id (it is confined to another namespace).
    * Throws `UnsupportedError` when options were asked for and the box cannot give them: no node can do it, or the box is
    * older than the options and would have made a plain browser. A browser the box made without what was asked for is
    * released before the error is thrown.
@@ -179,7 +179,7 @@ export class ForbiddenError extends BrowserBayError {
   }
 }
 
-/** The API key's namespace already holds as many browsers as its quota allows. Release one, or ask the box's operator. */
+/** The API key's namespace already holds as many browsers as its quota allows, or its quota is 0. Release one, or ask the box's operator. */
 export class QuotaExceededError extends BrowserBayError {
   constructor() {
     super("This API key's quota of browsers is used up", 429)

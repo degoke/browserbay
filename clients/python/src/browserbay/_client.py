@@ -67,7 +67,7 @@ class ForbiddenError(BrowserBayError):
 
 
 class QuotaExceededError(BrowserBayError):
-    """The API key's namespace already holds as many browsers as its quota allows (HTTP 429).
+    """The API key's namespace already holds as many browsers as its quota allows, or its quota is 0 (HTTP 429).
 
     Unlike :class:`NoCapacityError` the box answers at once: it does not wait for a slot to free up.
     """
@@ -423,7 +423,7 @@ class BrowserBay:
         :raises NoCapacityError: The box stayed full for the whole wait.
         :raises UnsupportedError: Options were asked for and the box cannot give them (no node can, or the box is older
             than the options). A browser made without them is released first.
-        :raises QuotaExceededError: The API key's quota of browsers is used up.
+        :raises QuotaExceededError: The API key's quota of browsers is used up, or is 0.
         :raises ForbiddenError: The API key may not use this run id (it is confined to another namespace).
         :raises BrowserBayError: The box refused, answered oddly, or could not be reached.
         :raises ValueError: An argument is outside what the box accepts (nothing is sent).

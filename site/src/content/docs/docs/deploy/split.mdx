@@ -103,6 +103,8 @@ A node can also carry a service's plain HTTPS to a host on its own network, such
 
    `ops` is the name of the key in `BROWSERBAY_API_KEYS`. Join several labels with `+`.
 
+   To keep the key from taking browsers, give it a quota of `0`: `ops:<sha256>:ops:0`. Its acquires then get `429 quota_exceeded`.
+
 4. In the service, send `CONNECT ehr.local:443` to the relay. Put the API key in `Proxy-Authorization`, and the label in `X-Browserbay-Node-Label`. The Go client does this for you:
 
    ```go

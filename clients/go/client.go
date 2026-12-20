@@ -431,7 +431,7 @@ func (c *Client) makeSlot(stored StoredSlot) (*Slot, error) {
 var unknownField = regexp.MustCompile(`^Unknown field "(\w+)"$`)
 
 // Acquire takes a browser. It fails with [ErrNoCapacity] when the box stays full for the whole wait, with
-// [ErrQuotaExceeded] when the API key's quota is used up, with [ErrForbidden] when the key may not use this run id, with
+// [ErrQuotaExceeded] when the API key's quota is used up (or is 0), with [ErrForbidden] when the key may not use this run id, with
 // [ErrUnsupported] when options were asked for and the box cannot give them (a browser made without them is released
 // first), with [ErrInvalidArgument] (before sending anything) when an option is one the box would refuse, and with an
 // *[Error] for any other answer it cannot use.
