@@ -42,13 +42,14 @@ curl -X POST https://browsers.example.com/v1/slots \
 
 All are optional. A request without them is the one a box has always taken.
 
-| Field          | Meaning                                                                                                                                                                                                                                                                                          |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `proxy`        | `{ "server", "username"?, "password"?, "bypass"? }`. The slot's traffic goes through this proxy. `server` is `http://`, `https://` or `socks5://` with `host:port` and nothing else. A loopback, unspecified or link-local address is refused (`400`).                                           |
-| `timezone`     | An IANA time zone such as `Europe/Berlin`. Needs a node running `BROWSERBAY_ISOLATION=process`.                                                                                                                                                                                                  |
-| `locale`       | A language tag such as `de-DE`: the browser's `navigator.language` and `Accept-Language`. Needs a node running `BROWSERBAY_ISOLATION=process`.                                                                                                                                                   |
-| `nodeLabels`   | A list of labels. The slot is only placed on a node that carries all of them (`BROWSERBAY_NODE_LABELS`).                                                                                                                                                                                         |
-| `signRequests` | `true` signs every request of the slot's browser (Web Bot Auth); `false` asks for it to be left unsigned; left out, the node's own setting decides. `true` needs a node set to `optional` or `always` that signs with the key this relay publishes, and `false` one that is not set to `always`. |
+| Field          | Meaning                                                                                                                                                                                                                                                                                                                               |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `proxy`        | `{ "server", "username"?, "password"?, "bypass"? }`. The slot's traffic goes through this proxy. `server` is `http://`, `https://` or `socks5://` with `host:port` and nothing else. A loopback, unspecified or link-local address is refused (`400`).                                                                                |
+| `timezone`     | An IANA time zone such as `Europe/Berlin`. Needs a node running `BROWSERBAY_ISOLATION=process`.                                                                                                                                                                                                                                       |
+| `locale`       | A language tag such as `de-DE`: the browser's `navigator.language` and `Accept-Language`. Needs a node running `BROWSERBAY_ISOLATION=process`.                                                                                                                                                                                        |
+| `nodeLabels`   | A list of labels. The slot is only placed on a node that carries all of them (`BROWSERBAY_NODE_LABELS`).                                                                                                                                                                                                                              |
+| `signRequests` | `true` signs every request of the slot's browser (Web Bot Auth); `false` asks for it to be left unsigned; left out, the node's own setting decides. `true` needs a node set to `optional` or `always` that signs with the key this relay publishes, and `false` one that is not set to `always`.                                      |
+| `allowHosts`   | A list of up to 64 hosts: `name`, `*.domain`, or an IP address, each optionally with `:port`. The slot's browser reaches only these. A name that resolves to a private, loopback, or link-local address is refused. Needs a node with the `allow-hosts` feature (`BROWSERBAY_ISOLATION=process`). Cannot be used with `proxy.bypass`. |
 
 ```sh
 curl -X POST https://browsers.example.com/v1/slots \
@@ -93,3 +94,21 @@ curl https://browsers.example.com/v1/slots/$SLOT_ID -H "x-browserbay-token: $TOK
 ```
 
 `200` while the browser is reachable, `404` when it is gone, and `503` while its node reconnects.
+
+## Open a tunnel
+
+`CONNECT host:port` to the relay opens a TCP tunnel to that target, through a node that carries a label you name. See [Open tunnels to a site's network](/docs/deploy/split/#open-tunnels-to-a-sites-network).
+
+| Header                    | Value                                                                                   |
+| ------------------------- | --------------------------------------------------------------------------------------- |
+| `Proxy-Authorization`     | `Bearer <key>`, or `Basic` with the label as the user name and the key as the password. |
+| `X-Browserbay-Node-Label` | The node's label. Not needed when the `Basic` user name gives it.                       |
+
+| Status | Meaning                                                                                     |
+| ------ | ------------------------------------------------------------------------------------------- |
+| 200    | The tunnel is open. Bytes after the blank line go to the target.                            |
+| 400    | The target is not `host:port`, or the label is missing.                                     |
+| 403    | The key may not use the label (`BROWSERBAY_TUNNEL_KEYS`), or every node refused the target. |
+| 407    | The key is missing or wrong.                                                                |
+| 502    | No node could open the tunnel.                                                              |
+| 503    | No node with the label that opens tunnels is connected.                                     |

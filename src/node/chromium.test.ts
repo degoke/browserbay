@@ -3,7 +3,7 @@ import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
-import { chromiumArgs, chromiumEnv, findChromium } from './chromium.js'
+import { chromiumArgs, chromiumEnv, findChromium, slotBrowser } from './chromium.js'
 
 test('chromium environment: what a browser needs passes, the box’s and the platform’s secrets do not', () => {
   const env = chromiumEnv({
@@ -178,4 +178,15 @@ test('finding Chromium: an explicit path wins, then the image’s Playwright dir
   } finally {
     await rm(root, { recursive: true, force: true })
   }
+})
+
+test('a slot held to its allowed hosts: its whole browser goes through the forwarder, and resolves no name itself', () => {
+  const { args } = slotBrowser({ heldTo: 'socks5://127.4.5.6:4000' })
+  assert.deepEqual(args, [
+    '--force-webrtc-ip-handling-policy=disable_non_proxied_udp',
+    '--proxy-server=socks5://127.4.5.6:4000',
+    '--proxy-bypass-list=<-loopback>',
+    '--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.4.5.6'
+  ])
+  assert.deepEqual(slotBrowser({}).args, [])
 })

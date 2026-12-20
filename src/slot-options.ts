@@ -7,6 +7,7 @@
  * way is called wrong, not quoted.
  */
 import { LABEL_LIMITS, NAME_PATTERN, NODE_FEATURE, type ProxySettings, type SlotOptions } from './protocol.js'
+import { ALLOW_HOSTS_LIMITS, parseAllowEntry } from './host-allowlist.js'
 import { isForbiddenProxyHost, parseProxyServer } from './proxy-address.js'
 
 /**
@@ -26,7 +27,7 @@ const ok = <T>(value: T): Parsed<T> => ({ ok: true, value })
 const bad = (message: string): Parsed<never> => ({ ok: false, message })
 
 /** Every field of a slot request that is not the plain three, with the options a node acts on first. */
-export const OPTION_FIELDS = ['proxy', 'timezone', 'locale', 'signRequests'] as const
+export const OPTION_FIELDS = ['proxy', 'timezone', 'locale', 'signRequests', 'allowHosts'] as const
 export const REQUEST_FIELDS = ['runId', 'maxLifetimeSeconds', 'waitMs', ...OPTION_FIELDS, 'nodeLabels'] as const
 
 /** A field name from the wire, safe to put in a message. */
@@ -134,7 +135,22 @@ export function parseNodeLabels(value: unknown): Parsed<string[]> {
   return ok([...new Set(value as string[])])
 }
 
-/** The options of a slot request: `proxy`, `timezone` and `locale`, each checked. Fields that are not options are not looked at. */
+/** The hosts a slot may reach, each a valid entry, without repeats. */
+export function parseAllowHosts(value: unknown): Parsed<string[]> {
+  if (!Array.isArray(value) || value.length === 0) return bad('allowHosts must be a list of at least one host')
+  if (value.length > ALLOW_HOSTS_LIMITS.maxEntries)
+    return bad(`allowHosts may name at most ${ALLOW_HOSTS_LIMITS.maxEntries} hosts`)
+  for (const entry of value) {
+    if (typeof entry !== 'string' || !parseAllowEntry(entry)) {
+      return bad(
+        `allowHosts: ${JSON.stringify(String(entry).slice(0, 60))} is not a host: use a name, *.domain or an IP address, each optionally with :port`
+      )
+    }
+  }
+  return ok([...new Set(value as string[])])
+}
+
+/** The options of a slot request, each checked. Fields that are not options are not looked at. */
 export function parseSlotOptions(input: Record<string, unknown>): Parsed<SlotOptions> {
   const options: SlotOptions = {}
   if (input.proxy !== undefined) {
@@ -155,6 +171,13 @@ export function parseSlotOptions(input: Record<string, unknown>): Parsed<SlotOpt
   if (input.signRequests !== undefined) {
     if (typeof input.signRequests !== 'boolean') return bad('signRequests must be true or false')
     options.signRequests = input.signRequests
+  }
+  if (input.allowHosts !== undefined) {
+    const allowHosts = parseAllowHosts(input.allowHosts)
+    if (!allowHosts.ok) return allowHosts
+    // Chromium sends a bypassed host past the proxy, and so past the list.
+    if (options.proxy?.bypass) return bad('allowHosts cannot be used with proxy.bypass')
+    options.allowHosts = allowHosts.value
   }
   return ok(options)
 }
@@ -179,6 +202,7 @@ export function featuresFor(options: SlotOptions): string[] {
   if (options.timezone !== undefined || options.locale !== undefined) features.push(NODE_FEATURE.locale)
   if (options.signRequests === true) features.push(NODE_FEATURE.sign)
   if (options.signRequests === false) features.push(NODE_FEATURE.unsigned)
+  if (options.allowHosts) features.push(NODE_FEATURE.allowHosts)
   return features
 }
 

@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { isForbiddenIp, isForbiddenProxyHost, parseProxyServer, proxyRulesAllowed } from './proxy-address.js'
+import {
+  isForbiddenIp,
+  isForbiddenProxyHost,
+  isPrivateAddress,
+  parseProxyServer,
+  proxyRulesAllowed
+} from './proxy-address.js'
 
 test('a proxy server is scheme://host:port and nothing else', () => {
   assert.deepEqual(parseProxyServer('http://proxy.example.com:8080'), {
@@ -144,5 +150,35 @@ test('proxy rules are allowed only when every host in them is', () => {
     'http://[::ffff:7f00:1]:80'
   ]) {
     assert.ok(!proxyRulesAllowed(rules), rules)
+  }
+})
+
+test('a name held to allowed hosts may not resolve to a private, loopback, link-local, metadata or reserved address', () => {
+  for (const ip of [
+    '10.1.2.3',
+    '172.16.0.1',
+    '172.31.255.255',
+    '192.168.0.1',
+    '100.64.0.1',
+    '127.0.0.1',
+    '0.0.0.0',
+    '169.254.169.254',
+    '198.18.0.1',
+    '224.0.0.1',
+    '255.255.255.255',
+    '::1',
+    '::',
+    'fe80::1',
+    'fd00:ec2::254',
+    'fc00::1',
+    'ff02::1',
+    '::ffff:10.0.0.1',
+    '64:ff9b::a00:1',
+    '2001:db8::1'
+  ]) {
+    assert.ok(isPrivateAddress(ip), ip)
+  }
+  for (const ip of ['93.184.216.34', '172.32.0.1', '100.128.0.1', '2606:4700::1111', '::ffff:93.184.216.34']) {
+    assert.ok(!isPrivateAddress(ip), ip)
   }
 })

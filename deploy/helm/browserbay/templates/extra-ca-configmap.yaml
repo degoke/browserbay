@@ -1,0 +1,11 @@
+{{- if and .Values.node.extraCa.certificates (not .Values.node.extraCa.existingConfigMap) }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "browserbay.extraCaConfigMap" . }}
+  labels:
+    {{- include "browserbay.labels" (dict "ctx" . "component" "node") | nindent 4 }}
+data:
+  {{ .Values.node.extraCa.key }}: |
+    {{- .Values.node.extraCa.certificates | nindent 4 }}
+{{- end }}

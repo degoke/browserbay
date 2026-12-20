@@ -59,6 +59,8 @@ export interface ScopeLogger {
 export interface RunContext {
   proxyServer?: string
   proxyBypassList?: string
+  /** A context the client makes gets this proxy and no other (the slot is held to its allowed hosts). */
+  lockProxy?: boolean
   /**
    * Signs the run's requests: given a URL, the headers to add to the request for it (Web Bot Auth). The hub holds a session of its own
    * on every tab of such a run and adds them as each request is made, so it is done whoever drives the tab and whether or not anyone
@@ -787,6 +789,10 @@ export function createCdpScope({
     const allowed: Params = Object.fromEntries(
       CREATE_CONTEXT_PARAMS.filter((key) => key in params).map((key) => [key, params[key]])
     )
+    // A slot held to its allowed hosts keeps every context behind its forwarder: another proxy, or none, would go round it.
+    if (run.proxy?.lockProxy && (allowed.proxyServer !== undefined || allowed.proxyBypassList !== undefined)) {
+      return client.sendError(message.id, ERR_INVALID_PARAMS, 'This slot can reach only its allowed hosts')
+    }
     // A proxy the client picks for its own context may not be one that reaches the node itself: the node's loopback holds the
     // forwarders of every other slot here, and (in a box) the relay.
     if (
@@ -1083,7 +1089,8 @@ export function createCdpScope({
         ? {
             proxy: {
               proxyServer: context.proxyServer,
-              ...(context.proxyBypassList ? { proxyBypassList: context.proxyBypassList } : {})
+              ...(context.proxyBypassList ? { proxyBypassList: context.proxyBypassList } : {}),
+              ...(context.lockProxy ? { lockProxy: true } : {})
             }
           }
         : {}),

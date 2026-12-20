@@ -160,7 +160,7 @@ auth:
 ## Hardening
 
 - **Keep browsers off your private network.** A page can reach anything its pod can. `node.networkPolicy.enabled: true` allows the node pods DNS and the public internet only, and blocks the private ranges and the cloud metadata address. If the relay's address resolves to a private IP (an internal load balancer), allow it in `node.networkPolicy.extraEgress`. The policy also assumes your cluster's DNS pods carry the label `k8s-app: kube-dns`. If yours are labelled differently, or you run NodeLocal DNSCache (a link-local address, which the policy would otherwise block), set `node.networkPolicy.dnsPeers`. Without a matching rule the nodes cannot resolve any name.
-- **A private certificate authority.** If the relay's certificate comes from an internal CA, mount the CA and point Node at it:
+- **A private certificate authority for the relay.** If the relay's certificate comes from an internal CA, mount the CA and point Node at it. This makes the node trust the relay. To make the browsers trust a site, use `node.extraCa` instead (see [A site's own nodes](#a-sites-own-nodes)).
 
   ```yaml
   node:
@@ -181,7 +181,7 @@ auth:
 
 ## Several API keys and a Chromium per slot
 
-The chart makes one unrestricted API key. The box also takes [several keys confined to namespaces](/docs/deploy/configuration/#several-api-keys) and [a Chromium per slot](/docs/deploy/configuration/#isolation-a-shared-chromium-or-one-per-slot). Both are ordinary environment variables, so `extraEnv` carries them. In split mode the keys belong to the relay and the isolation to the nodes (in all-in-one mode both go in `node.extraEnv`):
+The chart makes one unrestricted API key, named `default`. The box also takes [several keys confined to namespaces](/docs/deploy/configuration/#several-api-keys). They are an ordinary environment variable, so `relay.extraEnv` carries them (`node.extraEnv` in all-in-one mode). `node.isolation: process` gives each slot [a Chromium of its own](/docs/deploy/configuration/#isolation-a-shared-chromium-or-one-per-slot):
 
 ```yaml
 relay:
@@ -190,14 +190,35 @@ relay:
       valueFrom:
         secretKeyRef: { name: browserbay-keys, key: entries } # from `browserbay key <name> --namespace <ns> --quota <n>`
 node:
-  extraEnv:
-    - name: BROWSERBAY_ISOLATION
-      value: process
+  isolation: process
   resources:
     requests: { memory: 4Gi } # a Chromium per slot: size for several hundred MB each
 ```
 
 I have not run this combination on a cluster. The chart passes the variables through unchanged.
+
+## A site's own nodes
+
+A site, such as a hospital, can run nodes in its own cluster that join a relay elsewhere. These values keep the nodes to that site:
+
+```yaml
+auth:
+  enrollmentLabels: [site-a] # a node that joins with this secret carries only site-a
+  enrollmentExclusive: true # and takes only the slots that ask for site-a
+relay:
+  tunnelKeys: ['default:site-a'] # the default key may open tunnels through site-a nodes
+node:
+  labels: [site-a]
+  isolation: process # a slot's allowHosts needs a Chromium per slot
+  tunnelAllow: ['records.site-a.internal:443']
+  extraCa:
+    existingConfigMap: site-a-ca # the authority that signs records.site-a.internal
+```
+
+- `auth.enrollmentLabels` and `auth.enrollmentExclusive` apply only to the secret the chart makes. With `auth.existingSecret`, add the labels to your `enrollmentSecrets` entry yourself, as `browserbay secret <name> --labels site-a --exclusive` prints it. See [Bind labels to a secret](/docs/deploy/split/#bind-labels-to-a-secret).
+- `relay.tunnelKeys` is a relay setting and `node.tunnelAllow` is a node setting. In split mode the relay and the nodes are often in different clusters, so set each where it runs. See [Open tunnels to a site's network](/docs/deploy/split/#open-tunnels-to-a-sites-network).
+- `node.extraCa` takes PEM certificates in `certificates`, which the chart puts in a ConfigMap, or the name of a ConfigMap you manage in `existingConfigMap`. The file is under `node.extraCa.key`, `ca.pem` by default. See [Trust a private certificate authority](/docs/deploy/configuration/#trust-a-private-certificate-authority).
+- With `node.networkPolicy.enabled`, the private ranges are blocked. To let tunnels reach a private target, allow its address in `node.networkPolicy.extraEgress`.
 
 ## All-in-one mode
 

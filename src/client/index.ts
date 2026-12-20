@@ -76,6 +76,12 @@ export interface AcquireOptions {
    * (`BROWSERBAY_WEB_BOT_AUTH`) decides. Throws `UnsupportedError` when no node can.
    */
   signRequests?: boolean
+  /**
+   * The only hosts the slot's browser may reach: `name`, `*.domain` or an IP address, each optionally with `:port`. A name that
+   * resolves to a private, loopback or link-local address is refused. Only a box whose nodes run `BROWSERBAY_ISOLATION=process`
+   * can; throws `UnsupportedError` otherwise.
+   */
+  allowHosts?: string[]
 }
 
 /** The part of a slot worth keeping to come back to it later (`box.slot(stored)`). It contains the slot token: store it like a secret. */
@@ -336,7 +342,17 @@ export function createBrowserBay(options: BrowserBayOptions): BrowserBay {
   }
 
   return {
-    async acquire({ runId, maxLifetimeSeconds, waitMs = 30_000, proxy, timezone, locale, nodeLabels, signRequests }) {
+    async acquire({
+      runId,
+      maxLifetimeSeconds,
+      waitMs = 30_000,
+      proxy,
+      timezone,
+      locale,
+      nodeLabels,
+      signRequests,
+      allowHosts
+    }) {
       const fullRunId = namespacePrefix ? `${namespacePrefix}${runId}` : runId
       if (typeof runId !== 'string' || !runId || fullRunId.length > SLOT_LIMITS.maxRunIdLength) {
         throw new TypeError(
@@ -374,13 +390,20 @@ export function createBrowserBay(options: BrowserBayOptions): BrowserBay {
       }
       if (signRequests !== undefined && typeof signRequests !== 'boolean')
         throw new TypeError('signRequests must be true or false')
+      if (
+        allowHosts !== undefined &&
+        (!Array.isArray(allowHosts) || allowHosts.length === 0 || allowHosts.some((host) => typeof host !== 'string'))
+      ) {
+        throw new TypeError('allowHosts must be a list of at least one host')
+      }
       // Only what was asked for is sent, so a request without options is the one a box has always taken.
       const options: Partial<CreateSlotRequest> = {
         ...(proxy !== undefined ? { proxy } : {}),
         ...(timezone !== undefined ? { timezone } : {}),
         ...(locale !== undefined ? { locale } : {}),
         ...(nodeLabels !== undefined && nodeLabels.length > 0 ? { nodeLabels } : {}),
-        ...(signRequests !== undefined ? { signRequests } : {})
+        ...(signRequests !== undefined ? { signRequests } : {}),
+        ...(allowHosts !== undefined ? { allowHosts } : {})
       }
       const body: CreateSlotRequest = { runId: fullRunId, maxLifetimeSeconds, waitMs, ...options }
       // What was asked for is exactly the options: the plain fields are not among them, whatever is added to either part.
@@ -400,6 +423,13 @@ export function createBrowserBay(options: BrowserBayOptions): BrowserBay {
         const said = ((await response.json().catch(() => ({}))) as { message?: unknown } | null)?.message
         const detail = typeof said === 'string' && said ? `: ${said}` : ''
         if (response.status === 422) throw new UnsupportedError(`The box cannot give this browser${detail}`, 422)
+        // A relay older than an option refuses it as a field it does not know.
+        const unknown = typeof said === 'string' ? /^Unknown field "(\w+)"$/.exec(said)?.[1] : undefined
+        if (unknown !== undefined && asked.includes(unknown)) {
+          throw new UnsupportedError(
+            `The box does not know ${unknown}: it is older than this option. Upgrade the box (its relay and nodes)`
+          )
+        }
         throw new BrowserBayError(`The browser service refused the request (400)${detail}`, 400)
       }
       if (!response.ok)

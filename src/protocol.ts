@@ -17,6 +17,12 @@
 /** Sent by whoever drives or watches a slot's browser, on the CDP socket and on the slot lookup. */
 export const TOKEN_HEADER = 'x-browserbay-token'
 
+/**
+ * A tunnel is `CONNECT host:port` to the relay itself, with the API key in `Proxy-Authorization` (`Bearer <key>`, or Basic with
+ * the label as the user name and the key as the password). This header names the label when the user name does not.
+ */
+export const TUNNEL_LABEL_HEADER = 'x-browserbay-node-label'
+
 /** Bumped when the node <-> relay messages change incompatibly. The relay refuses a node that speaks another one. */
 export const NODE_PROTOCOL_VERSION = 1
 
@@ -58,7 +64,11 @@ export const NODE_FEATURE = {
   /** The node can sign a slot's requests (Web Bot Auth): `SlotOptions.signRequests: true`. */
   sign: 'sign',
   /** The node can leave a slot's requests unsigned: `SlotOptions.signRequests: false`. A node that always signs does not have it. */
-  unsigned: 'unsigned'
+  unsigned: 'unsigned',
+  /** `SlotOptions.allowHosts`: the slot's browser reaches only those hosts. Only a node with a Chromium per slot has it. */
+  allowHosts: 'allow-hosts',
+  /** The node opens TCP tunnels to the targets its operator lists (BROWSERBAY_TUNNEL_ALLOW): see `tunnel.open`. */
+  tunnel: 'tunnel'
 } as const
 
 /**
@@ -139,6 +149,11 @@ export interface CreateSlotRequest {
    * a node that signs, `false` one that can leave it unsigned, and left out is the node's own default (`BROWSERBAY_WEB_BOT_AUTH`).
    */
   signRequests?: boolean
+  /**
+   * The only hosts the slot's browser may reach: `name`, `*.domain`, an IP address, each optionally with `:port`. A name that
+   * resolves to a private, loopback or link-local address is refused. Needs the `allow-hosts` feature.
+   */
+  allowHosts?: string[]
 }
 
 /** A proxy for one slot. The node reaches it through a forwarder of its own, so Chromium never holds the credentials. */
@@ -157,6 +172,7 @@ export interface SlotOptions {
   timezone?: string
   locale?: string
   signRequests?: boolean
+  allowHosts?: string[]
 }
 
 /**
@@ -276,7 +292,8 @@ export type NodeToRelay =
    * gets there by the heartbeats; so it needs no protocol version of its own.
    */
   | { t: 'context.ended'; slotId: string; reason: string }
-  | { t: 'stream.failed'; streamId: string; message: string }
+  /** `refused`: the node will not open this tunnel (a target its operator does not list), as opposed to failing to. */
+  | { t: 'stream.failed'; streamId: string; message: string; refused?: boolean }
 
 export type RelayToNode =
   | { t: 'welcome'; heartbeatMs: number; version: number }
@@ -293,3 +310,8 @@ export type RelayToNode =
   | { t: 'context.release'; slotId: string }
   /** Dial `wss://relay/v1/nodes/stream/<streamId>` and serve slot `slotId` on it. The id is single-use and short-lived. */
   | { t: 'stream.open'; streamId: string; slotId: string }
+  /**
+   * Connect to `host:port`, then dial `wss://relay/v1/nodes/stream/<streamId>` and copy bytes between the two (binary frames).
+   * Only sent to a node with the `tunnel` feature. The node answers `stream.failed` instead when it will not or cannot.
+   */
+  | { t: 'tunnel.open'; streamId: string; host: string; port: number }

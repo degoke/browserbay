@@ -9,7 +9,7 @@ const HELP = `browserbay: self-hosted browsers for AI agents and automation
   browserbay start     the relay and a browser node in one process (the simplest box)
   browserbay relay     the relay alone (clients and remote nodes connect to it)
   browserbay node      a browser node alone (dials out to a relay)
-  browserbay secret    make an enrollment secret for a node, and the entry the relay needs for it
+  browserbay secret    make an enrollment secret for a node, and the entry the relay needs for it (--labels, --exclusive)
   browserbay key       make an API key (with a name, also the entry the relay needs: see BROWSERBAY_API_KEYS)
   browserbay web-bot-auth   make the Ed25519 key a box signs its browsers' requests with (Web Bot Auth)
 
@@ -72,6 +72,46 @@ function makeKey(args: string[]) {
   if (options.namespace) console.log(`The service must create its browsers with namespace "${options.namespace}".`)
 }
 
+/**
+ * `browserbay secret [name] [--labels a+b] [--exclusive]` prints an enrollment secret for a node and the relay's entry for it.
+ * With labels, a node holding the secret can carry only those labels.
+ */
+function makeSecret(args: string[]) {
+  const usage = () => {
+    console.error('Usage: browserbay secret [name] [--labels <label+label>] [--exclusive]')
+    process.exit(2)
+  }
+  const name = args[0] !== undefined && !args[0].startsWith('--') ? args[0] : 'node'
+  const flags = args[0] === name ? args.slice(1) : args
+  let labels = ''
+  let exclusive = false
+  for (let i = 0; i < flags.length; i++) {
+    if (flags[i] === '--exclusive') exclusive = true
+    else if (flags[i] === '--labels' && flags[i + 1] !== undefined && !flags[i + 1]!.startsWith('--'))
+      labels = flags[++i]!
+    else usage()
+  }
+  if (!NAME_PATTERN.test(name)) {
+    console.error(
+      'The name may only contain letters, digits, "_", "." and "-" (it is what the relay calls the node in its logs).'
+    )
+    process.exit(2)
+  }
+  if (labels.split('+').some((label) => !NAME_PATTERN.test(label)) && labels !== '') {
+    console.error('A label may only contain letters, digits, "_", "." and "-". Join several with "+".')
+    process.exit(2)
+  }
+  if (exclusive && !labels) {
+    console.error('--exclusive needs --labels: a node with no label could never be asked for.')
+    process.exit(2)
+  }
+  const value = secret()
+  const hash = createHash('sha256').update(value).digest('hex')
+  const entry = [name, hash, labels, exclusive ? 'exclusive' : ''].join(':').replace(/:+$/, '')
+  console.log(`Give the node:   BROWSERBAY_ENROLLMENT_SECRET=${value}`)
+  console.log(`Give the relay:  BROWSERBAY_ENROLLMENT_SECRETS=${entry}   (comma-separate several)`)
+}
+
 // Each command loads only what it runs: `key` and `secret` do not need the relay, the browser node or their dependencies.
 async function dispatch() {
   switch (command) {
@@ -84,20 +124,9 @@ async function dispatch() {
     case 'relay':
       await (await import('./relay/main.js')).runRelay()
       break
-    case 'secret': {
-      const name = args[0] ?? 'node'
-      if (!NAME_PATTERN.test(name)) {
-        console.error(
-          'The name may only contain letters, digits, "_", "." and "-" (it is what the relay calls the node in its logs).'
-        )
-        process.exit(2)
-      }
-      const value = secret()
-      const hash = createHash('sha256').update(value).digest('hex')
-      console.log(`Give the node:   BROWSERBAY_ENROLLMENT_SECRET=${value}`)
-      console.log(`Give the relay:  BROWSERBAY_ENROLLMENT_SECRETS=${name}:${hash}   (comma-separate several)`)
+    case 'secret':
+      makeSecret(args)
       break
-    }
     case 'key':
       makeKey(args)
       break

@@ -95,7 +95,9 @@ function fakeBox(
       }
       slots.set(slotId, slot)
       const sent = JSON.parse(String(init?.body))
-      const applied = ['proxy', 'timezone', 'locale', 'nodeLabels', 'signRequests'].filter((name) => name in sent)
+      const applied = ['proxy', 'timezone', 'locale', 'nodeLabels', 'signRequests', 'allowHosts'].filter(
+        (name) => name in sent
+      )
       return reply(201, { slotId, token: slot.token, nodeId: slot.nodeId, ...(options.modern ? { applied } : {}) })
     }
 
@@ -726,6 +728,29 @@ test('client: a box that predates the options would make a plain browser, so the
   // A plain request to the same old box is as it always was.
   assert.ok((await client(box.impl).acquire(acquireOptions('run-2'))).slotId)
   assert.equal(box.slots.size, 1)
+})
+
+test('client: allowHosts is sent as given, and a relay that does not know it is an UnsupportedError', async () => {
+  const modern = fakeBox({ modern: true })
+  await client(modern.impl).acquire(acquireOptions('run-1', { allowHosts: ['portal.example.com', '127.0.0.1:18300'] }))
+  assert.deepEqual((modern.calls[0]!.body as { allowHosts?: string[] }).allowHosts, [
+    'portal.example.com',
+    '127.0.0.1:18300'
+  ])
+  await assert.rejects(
+    client(modern.impl).acquire(acquireOptions('run-2', { allowHosts: [] })),
+    /allowHosts must be a list of at least one host/
+  )
+
+  // 0.3.0 refuses a field it does not know.
+  const older = fakeBox({
+    createStatus: 400,
+    createBody: { error: 'invalid_request', message: 'Unknown field "allowHosts"' }
+  })
+  await assert.rejects(
+    client(older.impl).acquire(acquireOptions('run-3', { allowHosts: ['portal.example.com'] })),
+    (error: Error) => error instanceof UnsupportedError && /does not know allowHosts/.test(error.message)
+  )
 })
 
 test('client: a box that applied only some of what was asked for is refused too, and says which', async () => {

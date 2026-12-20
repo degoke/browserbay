@@ -58,6 +58,8 @@ export interface ProcessHostOptions {
   /** With `xvfb`, each slot gets a virtual display of its own, ended with it. */
   display?: Display
   hideWebdriver?: boolean
+  /** SPKI hashes of extra certificate authorities each slot's Chromium trusts. */
+  trustedSpki?: string[]
   sandbox?: boolean
   /** A directory to make each slot's profile in (as `<dir>/<slot id>`). A fresh temporary directory per slot when omitted. */
   profileRoot?: string
@@ -104,6 +106,7 @@ export function createProcessHost(options: ProcessHostOptions): ProcessHost {
     executable,
     display = 'headless',
     hideWebdriver = true,
+    trustedSpki = [],
     sandbox = false,
     profileRoot,
     startTimeoutMs = START_TIMEOUT_MS,
@@ -167,19 +170,24 @@ export function createProcessHost(options: ProcessHostOptions): ProcessHost {
           startTimeoutMs: Math.min(options.xvfb?.startTimeoutMs ?? 8000, startTimeoutMs)
         })
       }
-      if (requested.proxy) {
+      if (requested.proxy || requested.allowHosts) {
         const { start = startProxyForwarder, ...forwarderOptions } = options.forwarder ?? {}
-        forwarder = await start(requested.proxy, { logger, ...forwarderOptions })
+        forwarder = await start(requested.proxy, {
+          logger,
+          ...forwarderOptions,
+          ...(requested.allowHosts ? { allowHosts: requested.allowHosts } : {})
+        })
       }
       const browser = slotBrowser({
         proxied: Boolean(requested.proxy),
+        ...(requested.allowHosts && forwarder ? { heldTo: forwarder.url } : {}),
         timezone: requested.timezone,
         locale: requested.locale
       })
       // DevTools over a pipe (fds 3 and 4): no port, and no size limit on a screenshot or an evaluate result.
       child = spawnChromium(
         executable,
-        chromiumArgs({ profileDir, display, sandbox, hideWebdriver, extraArgs: browser.args }),
+        chromiumArgs({ profileDir, display, sandbox, hideWebdriver, trustedSpki, extraArgs: browser.args }),
         {
           stdio: ['ignore', 'ignore', 'inherit', 'pipe', 'pipe'],
           // Not the node's own environment: it holds this box's secrets, and pages the browser runs are not trusted with them.
@@ -235,7 +243,14 @@ export function createProcessHost(options: ProcessHostOptions): ProcessHost {
     let timer: NodeJS.Timeout | undefined
     try {
       await Promise.race([
-        scope.start().then(() => scope.createRun(runKey, runContext(forwarder, requested.proxy, signer))),
+        scope
+          .start()
+          .then(() =>
+            scope.createRun(
+              runKey,
+              runContext(forwarder, requested.proxy, signer, { lockProxy: Boolean(requested.allowHosts) })
+            )
+          ),
         new Promise<never>((_, reject) => {
           // Starting the display took part of the time the relay gives a slot.
           const left = Math.max(1000, startTimeoutMs - (Date.now() - began))

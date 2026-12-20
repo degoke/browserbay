@@ -32,6 +32,10 @@
  *   BROWSERBAY_WEB_BOT_AUTH_TTL_SECONDS      how long a signature is good for (default 60)
  *   BROWSERBAY_WEBDRIVER_FLAG                'hide' (default) turns navigator.webdriver off, which driving a browser over
  *                                            DevTools would otherwise turn on; 'keep' leaves it on
+ *   BROWSERBAY_EXTRA_CA_FILE                 a PEM file of certificate authorities every slot's browser trusts, beyond the
+ *                                            system's (matched by public key: a chain that holds one of them)
+ *   BROWSERBAY_TUNNEL_ALLOW                  comma-separated host:port targets this node opens TCP tunnels to, for an API key the
+ *                                            relay lets tunnel to one of this node's labels (BROWSERBAY_TUNNEL_KEYS). Needs labels
  *   BROWSERBAY_PROFILE_DIR                   Chromium's profile (default: a fresh temporary directory); with
  *                                            BROWSERBAY_ISOLATION=process, where each slot's profile is made
  *   BROWSERBAY_CHROMIUM_EXECUTABLE           a Chromium other than the one in the image
@@ -46,6 +50,8 @@ import { LABEL_LIMITS, NAME_PATTERN, NODE_LIMITS } from '../protocol.js'
 import type { AgentLogger } from './agent.js'
 import { ConfigError, startBrowserNode, type BrowserNode, type Isolation } from './browser-node.js'
 import type { Display } from './chromium.js'
+import { readExtraCa } from './extra-ca.js'
+import { parseTunnelAllow } from './tunnel.js'
 import { parseAgent, parseSigningKey } from '../web-bot-auth.js'
 import type { WebBotAuthSettings } from './signing.js'
 
@@ -56,6 +62,9 @@ export interface NodeSettings {
   profileDir: string | undefined
   display: Display
   hideWebdriver: boolean
+  trustedSpki: string[]
+  /** BROWSERBAY_TUNNEL_ALLOW: the targets this node opens TCP tunnels to. Empty: it opens none. */
+  tunnelAllow: string[]
   labels: string[]
   exclusive: boolean
   /** Left out when the node does not sign. */
@@ -147,14 +156,22 @@ export function parseNodeSettings(env: NodeJS.ProcessEnv = process.env): NodeSet
       'BROWSERBAY_NODE_EXCLUSIVE needs BROWSERBAY_NODE_LABELS: a node with no label could never be asked for.'
     )
   }
+  const tunnelAllow = parseTunnelAllow(env.BROWSERBAY_TUNNEL_ALLOW)
+  if (tunnelAllow.length > 0 && labels.length === 0) {
+    throw new Error(
+      'BROWSERBAY_TUNNEL_ALLOW needs BROWSERBAY_NODE_LABELS: a tunnel is asked for by a label of its node.'
+    )
+  }
   return {
     nodeId,
     maxContexts,
+    tunnelAllow,
     drainSeconds,
     isolation,
     profileDir: env.BROWSERBAY_PROFILE_DIR || undefined,
     display,
     hideWebdriver: webdriver === 'hide',
+    trustedSpki: readExtraCa(env.BROWSERBAY_EXTRA_CA_FILE),
     labels: [...new Set(labels)],
     exclusive,
     ...(webBotAuth ? { webBotAuth } : {}),

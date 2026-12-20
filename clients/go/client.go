@@ -146,6 +146,10 @@ type AcquireOptions struct {
 	// own setting (BROWSERBAY_WEB_BOT_AUTH). Acquire fails with [ErrUnsupported] when no node can. It is a pointer so that
 	// false can be asked for.
 	SignRequests *bool
+	// AllowHosts are the only hosts the slot's browser may reach: "name", "*.domain" or an IP address, each optionally with
+	// ":port". A name that resolves to a private, loopback or link-local address is refused. Only a box whose nodes run
+	// BROWSERBAY_ISOLATION=process can do it: Acquire fails with [ErrUnsupported] otherwise, and with one older than the option.
+	AllowHosts []string
 }
 
 // ProxyOptions is a proxy for one slot ([AcquireOptions.Proxy]).
@@ -424,6 +428,8 @@ func (c *Client) makeSlot(stored StoredSlot) (*Slot, error) {
 	}, nil
 }
 
+var unknownField = regexp.MustCompile(`^Unknown field "(\w+)"$`)
+
 // Acquire takes a browser. It fails with [ErrNoCapacity] when the box stays full for the whole wait, with
 // [ErrQuotaExceeded] when the API key's quota is used up, with [ErrForbidden] when the key may not use this run id, with
 // [ErrUnsupported] when options were asked for and the box cannot give them (a browser made without them is released
@@ -447,6 +453,9 @@ func (c *Client) Acquire(ctx context.Context, opts AcquireOptions) (*Slot, error
 	case wait%time.Millisecond != 0:
 		return nil, invalid("Wait must be a whole number of milliseconds")
 	}
+	if opts.AllowHosts != nil && len(opts.AllowHosts) == 0 {
+		return nil, invalid("AllowHosts must name at least one host")
+	}
 	if opts.Proxy != nil && opts.Proxy.Server == "" {
 		return nil, invalid("Proxy.Server is required, such as http://proxy.example.com:8080")
 	}
@@ -466,9 +475,10 @@ func (c *Client) Acquire(ctx context.Context, opts AcquireOptions) (*Slot, error
 		Locale             string     `json:"locale,omitempty"`
 		NodeLabels         []string   `json:"nodeLabels,omitempty"`
 		SignRequests       *bool      `json:"signRequests,omitempty"`
+		AllowHosts         []string   `json:"allowHosts,omitempty"`
 	}{RunID: fullRunID, MaxLifetimeSeconds: int64(opts.MaxLifetime / time.Second),
 		WaitMilliseconds: int64(wait / time.Millisecond), Timezone: opts.Timezone, Locale: opts.Locale, NodeLabels: opts.NodeLabels,
-		SignRequests: opts.SignRequests}
+		SignRequests: opts.SignRequests, AllowHosts: opts.AllowHosts}
 	var asked []string
 	if p := opts.Proxy; p != nil {
 		request.Proxy = &wireProxy{Server: p.Server, Username: p.Username, Password: p.Password, Bypass: p.Bypass}
@@ -485,6 +495,9 @@ func (c *Client) Acquire(ctx context.Context, opts AcquireOptions) (*Slot, error
 	}
 	if opts.SignRequests != nil {
 		asked = append(asked, "signRequests")
+	}
+	if len(opts.AllowHosts) > 0 {
+		asked = append(asked, "allowHosts")
 	}
 	body, err := json.Marshal(request)
 	if err != nil {
@@ -517,6 +530,10 @@ func (c *Client) Acquire(ctx context.Context, opts AcquireOptions) (*Slot, error
 		}
 		if status == http.StatusUnprocessableEntity {
 			return nil, unsupported(status, "the box cannot give this browser%s", detail)
+		}
+		// A relay older than an option refuses it as a field it does not know.
+		if m := unknownField.FindStringSubmatch(said.Message); m != nil && contains(asked, m[1]) {
+			return nil, unsupported(0, "the box does not know %s: it is older than this option. Upgrade the box (its relay and nodes)", m[1])
 		}
 		e := errorFrom(status, data, "the browser service refused the request (400)%s", detail)
 		return nil, e

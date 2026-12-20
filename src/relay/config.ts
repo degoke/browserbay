@@ -1,28 +1,49 @@
 import { createHash } from 'node:crypto'
+import { isIP } from 'node:net'
 import { z } from 'zod'
-import { ConfigError, NAME_PATTERN, quotaProblem } from '../protocol.js'
+import { ConfigError, LABEL_LIMITS, NAME_PATTERN, quotaProblem } from '../protocol.js'
 import { parseSigningKey } from '../web-bot-auth.js'
 import type { ApiKeyEntry, EnrollmentSecret } from './server.js'
 
 /**
- * `name:sha256hex` pairs, comma-separated: one per node (or group of nodes) allowed to join. Generate an entry with
- * `browserbay secret` and give the node the secret and the relay the hash.
+ * `name:sha256hex[:labels[:exclusive]]`, comma-separated: one per node (or group of nodes) allowed to join. Generate an entry
+ * with `browserbay secret` and give the node the secret and the relay the hash.
+ *
+ * `labels` (joined with `+`) are the only labels a node with this secret may carry, and `exclusive` makes it take only slots
+ * that ask for one of them. An entry without labels lets the node carry the labels it declares.
  *
  * `allowEmpty` is for a box that runs its own node and has no remote ones; a standalone relay needs at least one.
  */
 export function parseEnrollmentSecrets(value: string, { allowEmpty = false } = {}): EnrollmentSecret[] {
+  const bad = (why: string) =>
+    new ConfigError(
+      `BROWSERBAY_ENROLLMENT_SECRETS must be comma-separated name:sha256hex[:label+label[:exclusive]] entries (${why})`
+    )
   const entries = value
     .split(',')
     .map((part) => part.trim())
     .filter(Boolean)
-    .map((part) => {
-      const separator = part.lastIndexOf(':')
-      const id = part.slice(0, separator).trim()
-      const sha256 = part.slice(separator + 1).trim()
-      if (separator < 1 || !NAME_PATTERN.test(id) || !/^[0-9a-f]{64}$/i.test(sha256)) {
-        throw new ConfigError('BROWSERBAY_ENROLLMENT_SECRETS must be comma-separated name:sha256hex pairs')
+    .map((part): EnrollmentSecret => {
+      const [id = '', sha256 = '', labelText = '', flag = '', ...extra] = part.split(':').map((field) => field.trim())
+      if (extra.length > 0) throw bad(`too many fields in "${id}"`)
+      if (!NAME_PATTERN.test(id)) throw bad(`"${id}" is not a valid name`)
+      if (!/^[0-9a-f]{64}$/i.test(sha256)) throw bad(`the hash for "${id}" is not a sha256 in hex`)
+      const labels = labelText
+        .split('+')
+        .map((label) => label.trim())
+        .filter(Boolean)
+      if (labels.length > LABEL_LIMITS.maxPerNode)
+        throw bad(`"${id}" names more than ${LABEL_LIMITS.maxPerNode} labels`)
+      const badLabel = labels.find((label) => label.length > LABEL_LIMITS.maxLength || !NAME_PATTERN.test(label))
+      if (badLabel !== undefined) throw bad(`"${badLabel}" is not a valid label`)
+      if (flag && flag !== 'exclusive') throw bad(`"${flag}" is not "exclusive"`)
+      if (flag && labels.length === 0) throw bad(`"${id}" is exclusive but names no label`)
+      return {
+        id,
+        sha256: sha256.toLowerCase(),
+        ...(labels.length > 0 ? { labels: [...new Set(labels)] } : {}),
+        ...(flag ? { exclusive: true } : {})
       }
-      return { id, sha256: sha256.toLowerCase() }
     })
   if (entries.length === 0 && !allowEmpty)
     throw new ConfigError('BROWSERBAY_ENROLLMENT_SECRETS needs at least one entry')
@@ -75,6 +96,45 @@ function assertDistinct(entries: ApiKeyEntry[]) {
   }
 }
 
+export interface TunnelGrant {
+  /** The name of an API key (`default` for BROWSERBAY_API_KEY). */
+  key: string
+  /** The node labels it may open tunnels through. */
+  labels: string[]
+}
+
+/**
+ * `keyname:label+label`, comma-separated: which API keys may open tunnels, and through nodes with which labels. A key that is not
+ * listed opens none. Each key name must be one the relay has.
+ */
+export function parseTunnelKeys(value: string, keys: ApiKeyEntry[]): TunnelGrant[] {
+  const bad = (why: string) =>
+    new ConfigError(`BROWSERBAY_TUNNEL_KEYS must be comma-separated keyname:label+label entries (${why})`)
+  const grants = value
+    .split(',')
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .map((part): TunnelGrant => {
+      const [key = '', labelText = '', ...extra] = part.split(':').map((field) => field.trim())
+      if (extra.length > 0) throw bad(`too many fields in "${key}"`)
+      if (!keys.some((entry) => entry.id === key)) throw bad(`"${key}" is not the name of an API key`)
+      const labels = labelText
+        .split('+')
+        .map((label) => label.trim())
+        .filter(Boolean)
+      if (labels.length === 0) throw bad(`"${key}" names no label`)
+      const badLabel = labels.find((label) => label.length > LABEL_LIMITS.maxLength || !NAME_PATTERN.test(label))
+      if (badLabel !== undefined) throw bad(`"${badLabel}" is not a valid label`)
+      return { key, labels: [...new Set(labels)] }
+    })
+  const seen = new Set<string>()
+  for (const grant of grants) {
+    if (seen.has(grant.key)) throw bad(`"${grant.key}" is listed more than once`)
+    seen.add(grant.key)
+  }
+  return grants
+}
+
 const NO_KEY_PROBLEM = 'BROWSERBAY_API_KEY: Required (or BROWSERBAY_API_KEYS, to give each service its own)'
 
 /**
@@ -102,14 +162,28 @@ function problemsOf(error: z.ZodError, env: NodeJS.ProcessEnv) {
 
 const relayEnvSchema = z.object({
   PORT: z.coerce.number().int().min(1).max(65535).default(8788),
+  /** The address to listen on. Empty means every interface. */
+  BROWSERBAY_HOST: z.string().default(''),
   /** Optional on its own: BROWSERBAY_API_KEYS may be all there is. At least one of the two is checked after parsing. */
   BROWSERBAY_API_KEY: z.preprocess((value) => (value === '' ? undefined : value), z.string().min(16).optional()),
   BROWSERBAY_API_KEYS: z.string().default(''),
   BROWSERBAY_ENROLLMENT_SECRETS: z.string().min(1),
   BROWSERBAY_MAX_ACQUIRE_WAIT_MS: z.coerce.number().int().min(0).max(300_000).default(60_000),
   /** The private key (a JWK) whose public half the relay publishes for Web Bot Auth. Empty means it publishes none. */
-  BROWSERBAY_WEB_BOT_AUTH_KEY: z.string().default('')
+  BROWSERBAY_WEB_BOT_AUTH_KEY: z.string().default(''),
+  /** Which API keys may open tunnels, through nodes with which labels. Empty: none may. */
+  BROWSERBAY_TUNNEL_KEYS: z.string().default('')
 })
+
+/** The listen address: an IP address or `localhost`, or undefined for every interface. */
+function hostOf(text: string) {
+  const host = text.trim().replace(/^\[(.*)\]$/, '$1')
+  if (!host) return undefined
+  if (host !== 'localhost' && isIP(host) === 0) {
+    throw new ConfigError('BROWSERBAY_HOST must be an IP address (such as 127.0.0.1 or ::1) or localhost')
+  }
+  return host
+}
 
 /** The Web Bot Auth key, checked now so a bad one stops the process at start-up, or undefined for none. */
 function webBotAuthKeyOf(text: string) {
@@ -123,9 +197,12 @@ function webBotAuthKeyOf(text: string) {
 export function parseRelayConfig(env: NodeJS.ProcessEnv = process.env) {
   const parsed = relayEnvSchema.safeParse(env)
   if (!parsed.success) throw new ConfigError(`Invalid relay configuration: ${problemsOf(parsed.error, env)}`)
+  const apiKeys = collectApiKeys(parsed.data, 'Invalid relay configuration')
   return {
     port: parsed.data.PORT,
-    apiKeys: collectApiKeys(parsed.data, 'Invalid relay configuration'),
+    host: hostOf(parsed.data.BROWSERBAY_HOST),
+    apiKeys,
+    tunnelKeys: parseTunnelKeys(parsed.data.BROWSERBAY_TUNNEL_KEYS, apiKeys),
     enrollmentSecrets: parseEnrollmentSecrets(parsed.data.BROWSERBAY_ENROLLMENT_SECRETS),
     maxAcquireWaitMs: parsed.data.BROWSERBAY_MAX_ACQUIRE_WAIT_MS,
     webBotAuthKey: webBotAuthKeyOf(parsed.data.BROWSERBAY_WEB_BOT_AUTH_KEY)
@@ -141,9 +218,12 @@ const boxEnvSchema = relayEnvSchema.extend({
 export function parseBoxConfig(env: NodeJS.ProcessEnv = process.env) {
   const parsed = boxEnvSchema.safeParse(env)
   if (!parsed.success) throw new ConfigError(`Invalid configuration: ${problemsOf(parsed.error, env)}`)
+  const apiKeys = collectApiKeys(parsed.data, 'Invalid configuration')
   return {
     port: parsed.data.PORT,
-    apiKeys: collectApiKeys(parsed.data, 'Invalid configuration'),
+    host: hostOf(parsed.data.BROWSERBAY_HOST),
+    apiKeys,
+    tunnelKeys: parseTunnelKeys(parsed.data.BROWSERBAY_TUNNEL_KEYS, apiKeys),
     remoteEnrollmentSecrets: parseEnrollmentSecrets(parsed.data.BROWSERBAY_ENROLLMENT_SECRETS, { allowEmpty: true }),
     maxAcquireWaitMs: parsed.data.BROWSERBAY_MAX_ACQUIRE_WAIT_MS,
     webBotAuthKey: webBotAuthKeyOf(parsed.data.BROWSERBAY_WEB_BOT_AUTH_KEY)

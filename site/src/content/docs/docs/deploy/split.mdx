@@ -64,6 +64,70 @@ your services ──▶ relay (HTTPS, one replica) ◀── node (VPS)
   relay's machine. That is the better arrangement for anything sensitive.
 </Aside>
 
+## Bind labels to a secret
+
+When nodes belong to different owners, bind each owner's labels to its enrollment secret. Otherwise a node can claim another node's label and receive its slots.
+
+1. Make a secret with the labels:
+
+   ```sh
+   docker run --rm ghcr.io/degoke/browserbay secret org1 --labels site-org1 --exclusive
+   ```
+
+2. Give the node `BROWSERBAY_ENROLLMENT_SECRET`, and add the entry to the relay's `BROWSERBAY_ENROLLMENT_SECRETS`.
+
+The entry is `name:sha256:labels:exclusive`. Join several labels with `+`.
+
+- The node carries only the labels in the entry. The relay drops any other label that the node declares, and logs a warning.
+- A node that declares no labels gets all the labels in the entry.
+- `exclusive` keeps the node for slots that ask for one of its labels, whatever `BROWSERBAY_NODE_EXCLUSIVE` says.
+- An entry without labels (`name:sha256`) lets the node carry the labels it declares.
+
+## Open tunnels to a site's network
+
+A node can also carry a service's plain HTTPS to a host on its own network, such as a hospital's FHIR server. Then one install at a site serves browsers and that service.
+
+1. Bind a label to the site's enrollment secret. See [Bind labels to a secret](#bind-labels-to-a-secret).
+2. On the node, list the targets, each with a port:
+
+   ```sh
+   BROWSERBAY_NODE_LABELS=site-org1
+   BROWSERBAY_TUNNEL_ALLOW=ehr.local:443
+   ```
+
+3. On the relay, let the service's API key use the label:
+
+   ```sh
+   BROWSERBAY_TUNNEL_KEYS=ops:site-org1
+   ```
+
+   `ops` is the name of the key in `BROWSERBAY_API_KEYS`. Join several labels with `+`.
+
+4. In the service, send `CONNECT ehr.local:443` to the relay. Put the API key in `Proxy-Authorization`, and the label in `X-Browserbay-Node-Label`. The Go client does this for you:
+
+   ```go
+   httpClient := &http.Client{Transport: box.TunnelTransport("site-org1")}
+   resp, err := httpClient.Get("https://ehr.local/fhir/metadata")
+   ```
+
+   Any HTTP client can use the relay as its proxy, with the label as the user name and the key as the password: `HTTPS_PROXY=https://site-org1:<key>@browsers.example.com`.
+
+The relay sees only the bytes of the connection. TLS runs from the service to the target.
+
+The node refuses a target that is not on its list. It resolves a name itself, and refuses a name that resolves to a loopback, link-local, or metadata address. A name may resolve to a private address, because a host on the site's network is what a tunnel is for. An address on the list is reached as listed.
+
+<Aside type="caution">
+  Reach the relay directly, or through a load balancer that passes `CONNECT`. Many HTTP reverse proxies and hosting
+  platforms refuse `CONNECT`. The client then fails with `ErrUnsupported`.
+</Aside>
+
+## Revoking an enrollment secret
+
+1. Remove the entry from `BROWSERBAY_ENROLLMENT_SECRETS`.
+2. Restart the relay.
+
+The relay refuses the nodes that hold the secret, and does not adopt their slots.
+
 ## Rotating an enrollment secret
 
 1. Add the new `name:sha256` to `BROWSERBAY_ENROLLMENT_SECRETS`.

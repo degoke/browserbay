@@ -7,14 +7,14 @@ The `browserbay` command is what the Docker images run. From a checkout, run it 
 
 `start` and `node` launch Chromium, and the images include one. Anywhere else, set `BROWSERBAY_CHROMIUM_EXECUTABLE` to a Chromium, such as the one Playwright installs (`pnpm exec playwright install chromium`). Without one they exit with `Chromium was not found`. `secret` and `key` need no browser.
 
-| Command                                              | Does                                                                                                                                                                                                                              |
-| ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `browserbay start`                                   | The relay and a browser node in one process. The simplest box, and the default in the `browserbay` image.                                                                                                                         |
-| `browserbay relay`                                   | The relay alone. Clients and remote nodes connect to it. The default in the `browserbay-relay` image.                                                                                                                             |
-| `browserbay node`                                    | A browser node alone. It dials out to a relay.                                                                                                                                                                                    |
-| `browserbay secret [name]`                           | Makes an enrollment secret for a node, and the entry the relay needs for it. The name defaults to `node`.                                                                                                                         |
-| `browserbay key [name [--namespace ns] [--quota n]]` | Prints a new API key. With a name it also prints the `BROWSERBAY_API_KEYS` entry the relay needs, optionally confined to a namespace with a quota of slots. See [Several API keys](/docs/deploy/configuration/#several-api-keys). |
-| `browserbay web-bot-auth`                            | Makes the Ed25519 key a box signs its browsers' requests with (Web Bot Auth), and prints the settings that use it.                                                                                                                |
+| Command                                                 | Does                                                                                                                                                                                                                              |
+| ------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `browserbay start`                                      | The relay and a browser node in one process. The simplest box, and the default in the `browserbay` image.                                                                                                                         |
+| `browserbay relay`                                      | The relay alone. Clients and remote nodes connect to it. The default in the `browserbay-relay` image.                                                                                                                             |
+| `browserbay node`                                       | A browser node alone. It dials out to a relay.                                                                                                                                                                                    |
+| `browserbay secret [name] [--labels a+b] [--exclusive]` | Makes an enrollment secret for a node, and the entry the relay needs for it. The name defaults to `node`.                                                                                                                         |
+| `browserbay key [name [--namespace ns] [--quota n]]`    | Prints a new API key. With a name it also prints the `BROWSERBAY_API_KEYS` entry the relay needs, optionally confined to a namespace with a quota of slots. See [Several API keys](/docs/deploy/configuration/#several-api-keys). |
+| `browserbay web-bot-auth`                               | Makes the Ed25519 key a box signs its browsers' requests with (Web Bot Auth), and prints the settings that use it.                                                                                                                |
 
 Settings are environment variables. See [Configuration](/docs/deploy/configuration/).
 
@@ -30,6 +30,8 @@ Give the relay:  BROWSERBAY_ENROLLMENT_SECRETS=laptop:<sha256>   (comma-separate
 ```
 
 The name may contain letters, digits, `_`, `.` and `-`. It is what the relay calls the node in its logs. The relay stores only the hash.
+
+To bind labels to the secret, add `--labels`. Join several labels with `+`. To keep the node for slots that ask for its labels, add `--exclusive`. See [Bind labels to a secret](/docs/deploy/split/#bind-labels-to-a-secret).
 
 ## key
 

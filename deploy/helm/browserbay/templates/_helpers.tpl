@@ -85,6 +85,24 @@ app.kubernetes.io/component: {{ .component }}
 {{- fail "set webBotAuth.key or webBotAuth.existingSecret, not both" -}}
 {{- end -}}
 {{- end -}}
+{{- if and .Values.auth.enrollmentExclusive (not .Values.auth.enrollmentLabels) -}}
+{{- fail "auth.enrollmentExclusive needs auth.enrollmentLabels" -}}
+{{- end -}}
+{{- if and .Values.node.tunnelAllow (not .Values.node.labels) -}}
+{{- fail "node.tunnelAllow needs node.labels: a tunnel is asked for by a label of its node" -}}
+{{- end -}}
+{{- if and .Values.node.extraCa.certificates .Values.node.extraCa.existingConfigMap -}}
+{{- fail "set node.extraCa.certificates or node.extraCa.existingConfigMap, not both" -}}
+{{- end -}}
+{{- end -}}
+
+{{/* The ConfigMap with the extra certificate authorities. Empty when there are none. */}}
+{{- define "browserbay.extraCaConfigMap" -}}
+{{- if .Values.node.extraCa.existingConfigMap -}}
+{{- .Values.node.extraCa.existingConfigMap -}}
+{{- else if .Values.node.extraCa.certificates -}}
+{{- printf "%s-extra-ca" (include "browserbay.fullname" .) -}}
+{{- end -}}
 {{- end -}}
 
 {{/* The Web Bot Auth private key, from the Secret that holds it. Empty when nothing is signed. The relay publishes its public half, nodes sign with it. */}}
@@ -130,6 +148,18 @@ Service: a node refuses plain http to another machine unless that opt-in says th
 - name: BROWSERBAY_NODE_EXCLUSIVE
   value: "true"
 {{- end }}
+{{- with .Values.node.isolation }}
+- name: BROWSERBAY_ISOLATION
+  value: {{ . | quote }}
+{{- end }}
+{{- with .Values.node.tunnelAllow }}
+- name: BROWSERBAY_TUNNEL_ALLOW
+  value: {{ join "," . | quote }}
+{{- end }}
+{{- if include "browserbay.extraCaConfigMap" . }}
+- name: BROWSERBAY_EXTRA_CA_FILE
+  value: {{ printf "/etc/browserbay/extra-ca/%s" .Values.node.extraCa.key | quote }}
+{{- end }}
 {{- if ne (include "browserbay.signingMode" .) "off" }}
 - name: BROWSERBAY_WEB_BOT_AUTH
   value: {{ include "browserbay.signingMode" . | quote }}
@@ -140,5 +170,30 @@ Service: a node refuses plain http to another machine unless that opt-in says th
 - name: BROWSERBAY_WEB_BOT_AUTH_TTL_SECONDS
   value: {{ int .Values.webBotAuth.ttlSeconds | toString | quote }}
 {{- include "browserbay.webBotAuthKeyEnv" . | nindent 0 }}
+{{- end }}
+{{- end -}}
+
+{{/* The relay's tunnel grants. Empty when there are none. */}}
+{{- define "browserbay.tunnelKeysEnv" -}}
+{{- with .Values.relay.tunnelKeys }}
+- name: BROWSERBAY_TUNNEL_KEYS
+  value: {{ join "," . | quote }}
+{{- end }}
+{{- end -}}
+
+{{/* The extra certificate authorities, as a volume and its mount. */}}
+{{- define "browserbay.extraCaVolume" -}}
+{{- with include "browserbay.extraCaConfigMap" . }}
+- name: extra-ca
+  configMap:
+    name: {{ . }}
+{{- end }}
+{{- end -}}
+
+{{- define "browserbay.extraCaVolumeMount" -}}
+{{- if include "browserbay.extraCaConfigMap" . }}
+- name: extra-ca
+  mountPath: /etc/browserbay/extra-ca
+  readOnly: true
 {{- end }}
 {{- end -}}

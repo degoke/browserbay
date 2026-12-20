@@ -224,7 +224,7 @@ func (f *fakeBox) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		created := map[string]any{"slotId": id, "token": slot.token, "nodeId": slot.nodeID}
 		if f.opts.modern {
 			applied := []string{}
-			for _, name := range []string{"proxy", "timezone", "locale", "nodeLabels", "signRequests"} {
+			for _, name := range []string{"proxy", "timezone", "locale", "nodeLabels", "signRequests", "allowHosts"} {
 				if _, ok := body[name]; ok {
 					applied = append(applied, name)
 				}
@@ -1615,5 +1615,33 @@ func TestAcquireSendsSignRequestsWhenAskedForFalseIncludedAndRefusesABoxThatPred
 	}
 	if len(old.slotIDs()) != 0 {
 		t.Errorf("the unsigned browser it made was not released: %v", old.slotIDs())
+	}
+}
+
+func TestAcquireSendsAllowHostsAndABoxOlderThanTheOptionIsUnsupported(t *testing.T) {
+	f := newFakeBox(fakeOptions{modern: true})
+	hosts := []string{"portal.hygeia.ng", "*.leadway.example", "127.0.0.1:18300"}
+	if _, err := newClient(t, f).Acquire(background(), browserbay.AcquireOptions{RunID: "a", MaxLifetime: 3000 * time.Second, AllowHosts: hosts}); err != nil {
+		t.Fatal(err)
+	}
+	if got := fmt.Sprint(f.callLog()[0].Body["allowHosts"]); got != "[portal.hygeia.ng *.leadway.example 127.0.0.1:18300]" {
+		t.Errorf("allowHosts: %v", got)
+	}
+	_, err := newClient(t, f).Acquire(background(), browserbay.AcquireOptions{RunID: "b", MaxLifetime: 3000 * time.Second, AllowHosts: []string{}})
+	if !errors.Is(err, browserbay.ErrInvalidArgument) {
+		t.Errorf("an empty list: %v", err)
+	}
+
+	// 0.3.0 refuses a field it does not know.
+	old := newFakeBox(fakeOptions{createStatus: 400, createBody: `{"error":"invalid_request","message":"Unknown field \"allowHosts\""}`})
+	_, err = newClient(t, old).Acquire(background(), browserbay.AcquireOptions{RunID: "c", MaxLifetime: 3000 * time.Second, AllowHosts: hosts})
+	if !errors.Is(err, browserbay.ErrUnsupported) || !strings.Contains(err.Error(), "does not know allowHosts") {
+		t.Errorf("err = %v", err)
+	}
+	// Older still: it answers 201 and ignores the field.
+	older := newFakeBox(fakeOptions{})
+	_, err = newClient(t, older).Acquire(background(), browserbay.AcquireOptions{RunID: "d", MaxLifetime: 3000 * time.Second, AllowHosts: hosts})
+	if !errors.Is(err, browserbay.ErrUnsupported) || len(older.slotIDs()) != 0 {
+		t.Errorf("err = %v, left: %v", err, older.slotIDs())
 	}
 }

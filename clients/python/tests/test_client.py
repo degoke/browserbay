@@ -624,6 +624,24 @@ class SlotOptionTests(BoxTestCase):
                 self.acquire(service, **kwargs)
         self.assertEqual(fake.calls, [])
 
+    def test_allow_hosts_is_sent_and_a_box_older_than_the_option_is_unsupported(self) -> None:
+        fake = self.box(modern=True)
+        hosts = ["portal.hygeia.ng", "*.leadway.example", "127.0.0.1:18300"]
+        self.acquire(self.client(fake), allow_hosts=hosts)
+        self.assertEqual(fake.calls[0].body["allowHosts"], hosts)  # type: ignore[index]
+        with self.assertRaises(ValueError):
+            self.acquire(self.client(fake), allow_hosts=[])
+        with self.assertRaises(TypeError):
+            self.acquire(self.client(fake), allow_hosts="portal.hygeia.ng")  # type: ignore[arg-type]
+
+        refusing = self.box(create_status=400, create_body={"error": "invalid_request", "message": 'Unknown field "allowHosts"'})
+        with self.assertRaisesRegex(UnsupportedError, "does not know allowHosts"):
+            self.acquire(self.client(refusing), allow_hosts=hosts)
+        old = self.box()
+        with self.assertRaisesRegex(UnsupportedError, "did not apply allowHosts"):
+            self.acquire(self.client(old), allow_hosts=hosts)
+        self.assertEqual(old.slots, {})
+
     def test_sign_requests_is_sent_when_asked_for_false_included_and_an_old_box_is_refused(self) -> None:
         fake = self.box(modern=True)
         self.acquire(self.client(fake), sign_requests=True)

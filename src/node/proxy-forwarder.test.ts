@@ -388,3 +388,84 @@ test('an address that cannot be bound is not the end of the slot: the forwarder 
   forwarders.push(forwarder)
   assert.match(forwarder.url, /^socks5:\/\/127\.0\.0\.1:\d+$/)
 })
+
+// ---- held to allowed hosts ------------------------------------------------------------------------------------------
+
+const NOT_ALLOWED = 2
+
+test('allowed hosts, no proxy: an allowed name is resolved and connected to, any other host is refused', async () => {
+  const destination = await echo()
+  const lookups: string[] = []
+  const at = await forwarderFor(undefined, {
+    allowHosts: ['portal.example.test', '*.insurer.test'],
+    // The names resolve to loopback here, so the test can reach the echo server; a real node refuses that (below).
+    lookup: async (host: string) => (lookups.push(host), ['127.0.0.1']),
+    isPrivate: () => false
+  })
+  for (const name of ['portal.example.test', 'claims.insurer.test']) {
+    const { socket, input, reply } = await socksClient(at, { name, port: destination })
+    assert.equal(reply, 0, name)
+    socket.write('hi')
+    assert.equal((await input.read(2))!.toString(), 'hi')
+    socket.destroy()
+  }
+  for (const name of ['evil.test', 'insurer.test', 'portal.example.test.evil.test']) {
+    const { reply } = await socksClient(at, { name, port: destination })
+    assert.equal(reply, NOT_ALLOWED, name)
+  }
+  const literal = await socksClient(at, { atyp: 1, raw: Buffer.from([127, 0, 0, 1]), port: destination })
+  assert.equal(literal.reply, NOT_ALLOWED, 'an address the list does not name')
+  assert.deepEqual(lookups, ['portal.example.test', 'claims.insurer.test'], 'a refused name is never even looked up')
+})
+
+test('allowed hosts: an allowed name that resolves to a private, loopback or metadata address is refused', async () => {
+  for (const address of [
+    '169.254.169.254',
+    '10.1.2.3',
+    '127.0.0.1',
+    '192.168.1.1',
+    'fd00:ec2::254',
+    '::ffff:10.0.0.1'
+  ]) {
+    const at = await forwarderFor(undefined, { allowHosts: ['portal.example.test'], lookup: async () => [address] })
+    const { reply } = await socksClient(at, { name: 'portal.example.test', port: 443 })
+    assert.equal(reply, NOT_ALLOWED, address)
+  }
+})
+
+test('allowed hosts: an address the list names is reached as named, even on loopback, but never another slot’s forwarder', async () => {
+  const destination = await echo()
+  const other = await forwarderFor(undefined, { allowHosts: ['a.test'] })
+  const at = await forwarderFor(undefined, {
+    allowHosts: [`127.0.0.1:${destination}`, `${other.host}:${other.port}`],
+    isForbidden: () => false
+  })
+  const listed = await socksClient(at, { atyp: 1, raw: Buffer.from([127, 0, 0, 1]), port: destination })
+  assert.equal(listed.reply, 0)
+  listed.socket.destroy()
+  const spelled = await socksClient(at, { name: '127.0.0.1', port: destination })
+  assert.equal(spelled.reply, 0, 'an address sent as a name is the same address')
+  spelled.socket.destroy()
+  const forwarder = await socksClient(at, { name: other.host, port: other.port })
+  assert.equal(forwarder.reply, NOT_ALLOWED)
+})
+
+test('allowed hosts with a proxy: the proxy is only asked for the allowed hosts', async () => {
+  const destination = await echo()
+  const proxy = await httpProxy({ destination })
+  const at = await forwarderFor({ server: `http://127.0.0.1:${proxy.port}` }, { allowHosts: ['portal.example.test'] })
+  const allowed = await socksClient(at, { name: 'portal.example.test', port: 443 })
+  assert.equal(allowed.reply, 0)
+  allowed.socket.destroy()
+  const refused = await socksClient(at, { name: 'evil.test', port: 443 })
+  assert.equal(refused.reply, NOT_ALLOWED)
+  assert.deepEqual(
+    proxy.requests.map((request) => request.line),
+    ['CONNECT portal.example.test:443 HTTP/1.1']
+  )
+})
+
+test('a forwarder needs a proxy or allowed hosts', async () => {
+  await assert.rejects(startProxyForwarder(undefined), /a proxy or a list of allowed hosts/)
+  await assert.rejects(startProxyForwarder(undefined, { allowHosts: ['not a host'] }), /not valid/)
+})

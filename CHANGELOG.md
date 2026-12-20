@@ -4,6 +4,20 @@ All notable changes to browserbay are written here. The format follows [Keep a C
 
 ## [Unreleased]
 
+### Added
+
+- **Labels bound to an enrollment secret.** A `BROWSERBAY_ENROLLMENT_SECRETS` entry can name the labels that its nodes may carry, and make them exclusive: `org1:<sha256>:site-org1:exclusive`. Join several labels with `+`. The relay drops any other label that the node declares, and logs a warning. A node that declares no labels gets the entry's labels. `browserbay secret org1 --labels site-org1 --exclusive` prints such an entry. An entry without labels works as before.
+- **`BROWSERBAY_HOST`**, the address the relay listens on (an IP address or `localhost`). Set it to `127.0.0.1` to keep a box that uses the host's network off the other interfaces. Empty is every interface, as before. The image's health check and the box's own node use this address.
+- **Allowed hosts per slot.** `acquire({ allowHosts: ['portal.example.com', '*.insurer.example', '127.0.0.1:18300'] })` (`allow_hosts=` in Python, `AllowHosts:` in Go) holds the slot's browser to those hosts. Every request, WebSocket, and worker goes through the slot's forwarder, which refuses any other host. The slot's Chromium resolves no name itself (`--host-resolver-rules`), sends no WebRTC UDP past the forwarder, and a context that the client makes is held too. An allowed name that resolves only to a private, loopback, link-local, or metadata address is refused. An address on the list is reached as listed. It needs a node with `BROWSERBAY_ISOLATION=process`, which advertises the `allow-hosts` feature. Elsewhere, `acquire` fails with `UnsupportedError` / `ErrUnsupported`, and so it does with a relay older than the option.
+- **Tunnels to a site's network.** A node with `BROWSERBAY_TUNNEL_ALLOW=ehr.local:443` opens TCP tunnels to the targets on that list, for an API key that the relay lets use one of the node's labels (`BROWSERBAY_TUNNEL_KEYS=ops:site-org1`). A service sends `CONNECT host:port` to the relay, with the key in `Proxy-Authorization` and the label in `X-Browserbay-Node-Label` (or as the Basic user name). TLS runs end to end to the target. The node refuses a name that resolves to a loopback, link-local, or metadata address. In Go: `DialTunnel` and `TunnelTransport`. The relay must be reached directly or through a load balancer that passes `CONNECT`.
+- **`BROWSERBAY_EXTRA_CA_FILE`**, a PEM file of certificate authorities that every slot's browser on the node trusts. The node gives Chromium the hash of each authority's public key, so a site signed by another unknown authority still fails. A chain that holds one of the keys is accepted with no other check, so use it only for an authority you control.
+
+- **Helm chart values for these settings:** `auth.enrollmentLabels` and `auth.enrollmentExclusive`, `relay.tunnelKeys`, `node.tunnelAllow`, `node.extraCa.*`, and `node.isolation` (before, set with `node.extraEnv`). The chart does not set `BROWSERBAY_HOST`, because the kubelet probes and the Service reach the pod on its own address.
+
+### Security
+
+- **A node can no longer take another node's slots by claiming its label**, when its enrollment secret carries labels. Bind labels to each secret when nodes belong to different owners.
+
 ## [0.3.0] - 2026-10-19
 
 ### Added

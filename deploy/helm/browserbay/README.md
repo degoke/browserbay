@@ -47,6 +47,8 @@ or `--set node.autoscaling.enabled=true` (CPU based, with a slow scale-down). A 
 | `relayImage.repository` / `tag`                      | `ghcr.io/degoke/browserbay-relay`        | The relay image (no Chromium).                                                                                          |
 | `auth.existingSecret`                                | none                                     | A Secret you manage, with `apiKey`, `enrollmentSecret` and `enrollmentSecrets`.                                         |
 | `auth.apiKey`, `auth.enrollmentSecret`               | generated                                | Choose your own (16+ characters). Otherwise made once and kept across upgrades.                                         |
+| `auth.enrollmentLabels`, `auth.enrollmentExclusive`  | none, `false`                            | The only labels a node that joins with the chart's secret may carry, and whether it is exclusive.                       |
+| `relay.tunnelKeys`                                   | none                                     | Which API key may open tunnels through which node label, as `default:site-a`.                                           |
 | `relay.ingress.*`                                    | off                                      | Serve the relay over HTTPS, with WebSocket support and long timeouts.                                                   |
 | `relay.maxAcquireWaitMs`                             | `60000`                                  | The longest a client may wait for a free slot.                                                                          |
 | `node.relayUrl`                                      | none                                     | **Required in split mode.** The relay's `https://` address.                                                             |
@@ -55,6 +57,9 @@ or `--set node.autoscaling.enabled=true` (CPU based, with a slow scale-down). A 
 | `node.maxContexts`                                   | `5`                                      | Browsers per node.                                                                                                      |
 | `node.headless`                                      | `xvfb`                                   | `xvfb`: headful on a virtual display (no `HeadlessChrome`). `true`: headless. About 150 MB less.                        |
 | `node.labels`, `node.exclusive`                      | none, `false`                            | Names for the nodes (`residential`) that a client can ask for; `exclusive` keeps them for those slots.                  |
+| `node.isolation`                                     | none (`context`)                         | `context`: one shared Chromium. `process`: a Chromium per slot, which `allowHosts` needs.                               |
+| `node.tunnelAllow`                                   | none                                     | The `host:port` targets the nodes open tunnels to. Needs `node.labels`.                                                 |
+| `node.extraCa.*`                                     | none                                     | Certificate authorities the browsers trust: PEM in `certificates`, or a ConfigMap in `existingConfigMap`.               |
 | `webBotAuth.*`                                       | `mode: off`                              | Sign the browsers' requests (Web Bot Auth): `mode`, `agentUrl`, `existingSecret` or `key`. The relay publishes the key. |
 | `node.drainSeconds`                                  | `120`                                    | How long a stopping node waits for its browsers.                                                                        |
 | `node.resources`                                     | 1 CPU / 2 Gi, limit 4 Gi                 | Per node pod. Chromium needs several hundred MB per browser.                                                            |
@@ -67,7 +72,8 @@ or `--set node.autoscaling.enabled=true` (CPU based, with a slow scale-down). A 
 
 ## Things to know
 
-- **Several API keys and isolation.** The chart makes one unrestricted key. `BROWSERBAY_API_KEYS` (keys confined to namespaces, with quotas) and `BROWSERBAY_ISOLATION=process` (a Chromium per slot) are plain environment variables: pass them with `relay.extraEnv` and `node.extraEnv` (both in `node.extraEnv` for all-in-one). The chart does not test them.
+- **Several API keys.** The chart makes one unrestricted key, named `default`. `BROWSERBAY_API_KEYS` (keys confined to namespaces, with quotas) is a plain environment variable: pass it with `relay.extraEnv` (`node.extraEnv` for all-in-one). The chart does not test it.
+- **No listen address.** The chart does not set `BROWSERBAY_HOST`. The kubelet probes and the Service reach the pod on its own address, so the relay must listen on every interface.
 - **Nodes and plain http.** A node refuses a plain `http://` relay on another machine, because the enrollment secret travels to it. `node.allowInsecureRelay: true` opts in for a private network you trust (a public address is still refused): the nodes then use the in-cluster Service (`http://<release>-browserbay.<namespace>.svc:8788`) with no ingress or certificate, and log a warning on every start.
 - **Rolling updates.** `node.minReadySeconds` (30) keeps a node that exits at once, because of a bad address or secret, from replacing a working one. A node that stays up but cannot reach the relay is not caught: check `/v1/nodes` after an upgrade.
 - **The relay is one replica.** It uses the `Recreate` strategy, so an upgrade of the relay has a short gap. Nodes reconnect within about 15 seconds and keep their browsers.

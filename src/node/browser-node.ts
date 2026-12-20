@@ -28,6 +28,7 @@ import { createScopeHost } from './scope-host.js'
 import { signingFeatures, type SigningHost, type WebBotAuthSettings } from './signing.js'
 import { createRequestSigner } from '../web-bot-auth.js'
 import { createCdpScope } from './scope.js'
+import { createTunnelHost, type TunnelHost } from './tunnel.js'
 import { startXvfb, type Xvfb, type XvfbOptions } from './xvfb.js'
 
 export { ConfigError }
@@ -59,6 +60,10 @@ export interface BrowserNodeOptions {
   display?: Display
   /** Turn `navigator.webdriver` off, which driving a browser over DevTools would turn on (default true). */
   hideWebdriver?: boolean
+  /** SPKI hashes of certificate authorities every browser of this node trusts, beyond the system's (BROWSERBAY_EXTRA_CA_FILE). */
+  trustedSpki?: string[]
+  /** The targets this node opens TCP tunnels to (BROWSERBAY_TUNNEL_ALLOW). Empty or left out: none. */
+  tunnelAllow?: string[]
   /** What this node's operator calls it: a slot can ask for them (`nodeLabels`), and the relay only places it on a node that has them all. */
   labels?: string[]
   /** Only take slots that ask for one of this node's labels, so ordinary slots do not fill (say) a machine on a home connection. */
@@ -97,6 +102,7 @@ export async function startBrowserNode(options: BrowserNodeOptions): Promise<Bro
     maxContexts = 5,
     display = 'headless',
     hideWebdriver = true,
+    trustedSpki = [],
     sandbox = false,
     isolation = 'context',
     labels = [],
@@ -117,9 +123,17 @@ export async function startBrowserNode(options: BrowserNodeOptions): Promise<Bro
   // set when a browser starts, so only a Chromium of its own per slot can.
   const features: string[] = [
     NODE_FEATURE.proxy,
-    ...(isolation === 'process' ? [NODE_FEATURE.locale] : []),
-    ...signingFeatures(signing)
+    // So is a list of allowed hosts: a slot's own Chromium is put behind its forwarder whole, with no name resolution of its own.
+    ...(isolation === 'process' ? [NODE_FEATURE.locale, NODE_FEATURE.allowHosts] : []),
+    ...signingFeatures(signing),
+    ...(options.tunnelAllow?.length ? [NODE_FEATURE.tunnel] : [])
   ]
+  let tunnel: TunnelHost | undefined
+  try {
+    tunnel = options.tunnelAllow?.length ? createTunnelHost({ allow: options.tunnelAllow }) : undefined
+  } catch (error) {
+    throw new ConfigError(errorMessage(error))
+  }
   const executable = options.executable ?? findChromium()
   if (!executable) {
     throw new ConfigError('Chromium was not found. Use the browserbay image, or set BROWSERBAY_CHROMIUM_EXECUTABLE.')
@@ -162,6 +176,7 @@ export async function startBrowserNode(options: BrowserNodeOptions): Promise<Bro
           executable,
           display,
           hideWebdriver,
+          trustedSpki,
           sandbox,
           profileRoot: options.profileDir,
           logger,
@@ -173,7 +188,7 @@ export async function startBrowserNode(options: BrowserNodeOptions): Promise<Bro
   // DevTools over a pipe (fds 3 and 4): no port, and no size limit on what a screenshot or an evaluate result may be.
   const chromium = processHost
     ? undefined
-    : spawn(executable, chromiumArgs({ profileDir, display, sandbox, hideWebdriver }), {
+    : spawn(executable, chromiumArgs({ profileDir, display, sandbox, hideWebdriver, trustedSpki }), {
         stdio: ['ignore', 'ignore', 'inherit', 'pipe', 'pipe'],
         // Not the node's own environment: it holds this box's secrets, and pages the browser runs are not trusted with them.
         env: chromiumEnv(process.env, xvfb?.env)
@@ -225,6 +240,7 @@ export async function startBrowserNode(options: BrowserNodeOptions): Promise<Bro
         features,
         labels,
         exclusive,
+        tunnel,
         logger
       })
     } else {
@@ -257,6 +273,7 @@ export async function startBrowserNode(options: BrowserNodeOptions): Promise<Bro
         features,
         labels,
         exclusive,
+        tunnel,
         logger
       })
     }

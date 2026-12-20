@@ -53,7 +53,7 @@ auth:
   # Name of a Secret you manage, with these keys:
   #   apiKey              the API key your services present (at least 16 characters)
   #   enrollmentSecret    the secret the nodes join with (at least 16 characters)
-  #   enrollmentSecrets   what the relay needs for it, `<name>:<sha256 of the secret>`
+  #   enrollmentSecrets   what the relay needs for it, `<name>:<sha256 of the secret>[:<label+label>[:exclusive]]`
   # `docker run --rm ghcr.io/degoke/browserbay secret nodes` prints both halves of the last two.
   existingSecret: ''
   # Set to choose your own, otherwise one is generated. At least 16 characters.
@@ -61,9 +61,17 @@ auth:
   enrollmentSecret: ''
   # The name the relay knows the nodes by (letters, digits, _ . -). Only used when the chart makes the secret.
   enrollmentName: nodes
+  # The only labels a node joining with this secret may carry. A node that declares others loses them, and one that
+  # declares none gets these. Empty: a node keeps the labels it declares. Only used when the chart makes the secret.
+  enrollmentLabels: []
+  # Make every node joining with this secret exclusive (see node.exclusive). Needs enrollmentLabels.
+  enrollmentExclusive: false
 
 relay:
   maxAcquireWaitMs: 60000
+  # Which API key may open tunnels through the nodes of which label (BROWSERBAY_TUNNEL_KEYS), as `<key name>:<label+label>`.
+  # The chart's own key is named `default`. Empty: no key opens a tunnel. See node.tunnelAllow.
+  tunnelKeys: []
   # Where services reach the relay.
   service:
     type: ClusterIP
@@ -133,6 +141,19 @@ node:
   labels: []
   # Take only the slots that ask for one of the labels above, so ordinary slots do not fill these nodes. Needs labels.
   exclusive: false
+  # "context": one shared Chromium, a browser context per slot. "process": a Chromium per slot, which a slot's
+  # allowHosts needs. A Chromium per slot uses more memory: lower maxContexts. Empty: the node's default, context.
+  isolation: ''
+  # The targets these nodes open TCP tunnels to (BROWSERBAY_TUNNEL_ALLOW), as host:port, *.domain:port or address:port.
+  # Needs labels, and a grant in relay.tunnelKeys. With networkPolicy on, allow private targets in extraEgress.
+  tunnelAllow: []
+  # Certificate authorities the browsers trust, beyond the system's (BROWSERBAY_EXTRA_CA_FILE). Give the PEM
+  # certificates here, or name a ConfigMap you manage. A page signed by such an authority opens with no warning.
+  extraCa:
+    certificates: ''
+    existingConfigMap: ''
+    # The key in that ConfigMap that holds the PEM file (also the key the chart's own ConfigMap uses).
+    key: ca.pem
 
   resources:
     requests:

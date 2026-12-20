@@ -34,7 +34,13 @@
         "existingSecret": { "type": "string" },
         "apiKey": { "type": "string" },
         "enrollmentSecret": { "type": "string" },
-        "enrollmentName": { "type": "string", "pattern": "^[A-Za-z0-9_.-]+$" }
+        "enrollmentName": { "type": "string", "pattern": "^[A-Za-z0-9_.-]+$" },
+        "enrollmentLabels": {
+          "type": "array",
+          "maxItems": 16,
+          "items": { "type": "string", "pattern": "^[A-Za-z0-9_.-]{1,63}$" }
+        },
+        "enrollmentExclusive": { "type": "boolean" }
       }
     },
     "relay": {
@@ -42,6 +48,10 @@
       "additionalProperties": false,
       "properties": {
         "maxAcquireWaitMs": { "type": "integer", "minimum": 0, "maximum": 300000 },
+        "tunnelKeys": {
+          "type": "array",
+          "items": { "type": "string", "pattern": "^[A-Za-z0-9_.-]+:[A-Za-z0-9_.-]{1,63}(\\+[A-Za-z0-9_.-]{1,63})*$" }
+        },
         "service": {
           "type": "object",
           "additionalProperties": false,
@@ -102,6 +112,21 @@
           "items": { "type": "string", "pattern": "^[A-Za-z0-9_.-]{1,63}$" }
         },
         "exclusive": { "type": "boolean" },
+        "isolation": { "enum": ["", "context", "process"] },
+        "tunnelAllow": {
+          "type": "array",
+          "maxItems": 64,
+          "items": { "type": "string", "pattern": "^[^\\s,]+:[0-9]{1,5}$" }
+        },
+        "extraCa": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "certificates": { "type": "string" },
+            "existingConfigMap": { "type": "string" },
+            "key": { "type": "string", "pattern": "^[-._a-zA-Z0-9]+$" }
+          }
+        },
         "resources": { "type": "object" },
         "tmpVolume": {
           "type": "object",
