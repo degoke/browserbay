@@ -32,6 +32,11 @@ jobs:
       # What a user installs works: the package is packed, installed into an empty project and used.
       - run: pnpm check:package
       - run: pnpm exec playwright install --with-deps chromium
+      # test/chromedp.browser.test.ts builds a chromedp program. No cache in a job that publishes.
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: test/chromedp/go.mod
+          cache: false
       - run: pnpm test:browser
 
   # The client (and the CLI) as an npm package on GitHub Packages: @<owner>/browserbay, with dist/ already built.
