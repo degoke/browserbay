@@ -1085,6 +1085,88 @@ test('a node that is exclusive takes only the slots that ask for its label', asy
   }
 })
 
+const ConfigErrorLike = (error: unknown) => (error as Error).name === 'ConfigError'
+
+test('relay settings: an enrollment secret can carry the labels its nodes may have, and make them exclusive', () => {
+  const hash = hashToken('s')
+  assert.deepEqual(parseEnrollmentSecrets(`org1:${hash}:site-org1:exclusive, org2:${hash}:site-org2+eu`), [
+    { id: 'org1', sha256: hash, labels: ['site-org1'], exclusive: true },
+    { id: 'org2', sha256: hash, labels: ['site-org2', 'eu'] }
+  ])
+  assert.deepEqual(parseEnrollmentSecrets(`open:${hash}:`), [{ id: 'open', sha256: hash }])
+  for (const bad of [
+    `a:${hash}::exclusive`,
+    `a:${hash}:x:sometimes`,
+    `a:${hash}:bad label`,
+    `a:${hash}:x:exclusive:more`
+  ]) {
+    assert.throws(() => parseEnrollmentSecrets(bad), ConfigErrorLike, bad)
+  }
+})
+
+test('a node gets only the labels its enrollment secret carries, so it cannot take another site’s slots', async () => {
+  const org1 = 'org1-enrollment-secret-01'
+  const org2 = 'org2-enrollment-secret-01'
+  const warnings: Array<[string, Record<string, unknown> | undefined]> = []
+  const { relay, base, wsBase } = await startRelay({
+    unsupportedGraceMs: 0,
+    enrollmentSecrets: [
+      { id: 'org1', sha256: hashToken(org1), labels: ['site-org1'], exclusive: true },
+      { id: 'org2', sha256: hashToken(org2), labels: ['site-org2'], exclusive: true }
+    ],
+    logger: { warn: (message, fields) => warnings.push([message, fields]) }
+  })
+  // org2's node claims org1's label as well as its own, and says it is not exclusive.
+  const greedy = await connectNode(wsBase, { secret: org2, nodeId: 'org2-node', labels: ['site-org2', 'site-org1'] })
+  try {
+    await greedy.welcomed()
+    const forOrg1 = await createSlot(base, { runId: 'r1', maxLifetimeSeconds: 600, nodeLabels: ['site-org1'] })
+    assert.equal(forOrg1.status, 422, 'no node may carry org1’s label')
+    assert.ok(
+      warnings.some(([message, fields]) => /does not carry/.test(message) && String(fields?.labels) === 'site-org1')
+    )
+    const plain = await createSlot(base, { runId: 'r2', maxLifetimeSeconds: 600 })
+    assert.equal(plain.status, 422, 'the secret makes the node exclusive whatever it says')
+    const forOrg2 = await createSlot(base, { runId: 'r3', maxLifetimeSeconds: 600, nodeLabels: ['site-org2'] })
+    assert.equal(forOrg2.status, 201)
+
+    // A node that declares no labels gets its secret's.
+    const quiet = await connectNode(wsBase, { secret: org1, nodeId: 'org1-node' })
+    await quiet.welcomed()
+    const node = relay.registry.listNodes().find((entry) => entry.nodeId === 'org1-node')!
+    assert.deepEqual([node.labels, node.exclusive], [['site-org1'], true])
+    quiet.close()
+  } finally {
+    greedy.close()
+    await relay.close()
+  }
+})
+
+test('a node whose enrollment secret was revoked cannot join again, and its slots are not adopted', async () => {
+  const first = await startRelay()
+  const report: NodeContextReport = {
+    slotId: 'slot-1',
+    runId: 'run-1',
+    tokenHash: hashToken('t'),
+    createdAt: new Date().toISOString()
+  }
+  const node = await connectNode(first.wsBase, { contexts: [report] })
+  await node.welcomed()
+  assert.equal(first.relay.registry.listSlots().length, 1)
+  node.close()
+  await first.relay.close()
+
+  // The relay starts again without the secret.
+  const second = await startRelay({ enrollmentSecrets: [{ id: 'other', sha256: hashToken('another-secret-0001') }] })
+  try {
+    const again = await connectNode(second.wsBase, { contexts: [report] })
+    assert.equal(await again.closed, CLOSE.unauthorized)
+    assert.deepEqual(second.relay.registry.listSlots(), [])
+  } finally {
+    await second.relay.close()
+  }
+})
+
 test('the node list says what each node can do, what it is called and whether it is kept for its labels', async () => {
   const { relay, base, wsBase } = await startRelay()
   const node = await connectNode(wsBase, {

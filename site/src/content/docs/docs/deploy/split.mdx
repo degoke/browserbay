@@ -64,6 +64,32 @@ your services ──▶ relay (HTTPS, one replica) ◀── node (VPS)
   relay's machine. That is the better arrangement for anything sensitive.
 </Aside>
 
+## Bind labels to a secret
+
+When nodes belong to different owners, bind each owner's labels to its enrollment secret. Otherwise a node can claim another node's label and receive its slots.
+
+1. Make a secret with the labels:
+
+   ```sh
+   docker run --rm ghcr.io/degoke/browserbay secret org1 --labels site-org1 --exclusive
+   ```
+
+2. Give the node `BROWSERBAY_ENROLLMENT_SECRET`, and add the entry to the relay's `BROWSERBAY_ENROLLMENT_SECRETS`.
+
+The entry is `name:sha256:labels:exclusive`. Join several labels with `+`.
+
+- The node carries only the labels in the entry. The relay drops any other label that the node declares, and logs a warning.
+- A node that declares no labels gets all the labels in the entry.
+- `exclusive` keeps the node for slots that ask for one of its labels, whatever `BROWSERBAY_NODE_EXCLUSIVE` says.
+- An entry without labels (`name:sha256`) lets the node carry the labels it declares.
+
+## Revoking an enrollment secret
+
+1. Remove the entry from `BROWSERBAY_ENROLLMENT_SECRETS`.
+2. Restart the relay.
+
+The relay refuses the nodes that hold the secret, and does not adopt their slots.
+
 ## Rotating an enrollment secret
 
 1. Add the new `name:sha256` to `BROWSERBAY_ENROLLMENT_SECRETS`.

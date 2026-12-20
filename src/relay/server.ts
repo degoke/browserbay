@@ -46,6 +46,13 @@ export interface EnrollmentSecret {
   id: string
   /** sha256 hex of the secret. The relay never holds the secret itself. */
   sha256: string
+  /**
+   * The only labels a node with this secret may carry. A label it declares beyond them is dropped, and a node that declares
+   * none gets them all. Left out, the node carries the labels it declares.
+   */
+  labels?: string[]
+  /** A node with this secret only takes slots that ask for one of its labels, whatever it declares. */
+  exclusive?: boolean
 }
 
 export interface ApiKeyEntry {
@@ -147,6 +154,20 @@ function pathOf(req: IncomingMessage) {
     return new URL(req.url ?? '/', 'http://relay').pathname
   } catch {
     return null
+  }
+}
+
+/**
+ * The labels a node gets: the ones it declares, cut to what its enrollment secret carries. A node that declares none gets all
+ * of the secret's. The secret is what the relay trusts, so a node cannot claim another node's label and receive its slots.
+ */
+export function labelsFor(enrollment: EnrollmentSecret, declared: string[]) {
+  if (!enrollment.labels) return { labels: declared, dropped: [] as string[] }
+  const allowed = new Set(enrollment.labels)
+  if (declared.length === 0) return { labels: [...allowed], dropped: [] as string[] }
+  return {
+    labels: declared.filter((label) => allowed.has(label)),
+    dropped: declared.filter((label) => !allowed.has(label))
   }
 }
 
@@ -422,6 +443,14 @@ export function createRelayServer(options: RelayOptions) {
         }
         clearTimeout(helloTimer)
         nodeId = message.nodeId
+        const { labels, dropped } = labelsFor(enrollment, sanitizeLabels(message.labels))
+        if (dropped.length > 0) {
+          logger.warn?.('A node declared labels its enrollment secret does not carry; they are ignored', {
+            nodeId,
+            enrollment: enrollment.id,
+            labels: dropped
+          })
+        }
         link = {
           send: (outgoing) => {
             if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(outgoing))
@@ -434,8 +463,8 @@ export function createRelayServer(options: RelayOptions) {
           link,
           contexts: sanitizeContexts(message.contexts),
           features: sanitizeFeatures(message.features),
-          labels: sanitizeLabels(message.labels),
-          exclusive: message.exclusive === true
+          labels,
+          exclusive: enrollment.exclusive === true || message.exclusive === true
         })
         logger.info?.('Node connected', { nodeId, enrollment: enrollment.id, contexts: message.contexts?.length ?? 0 })
         link.send({ t: 'welcome', heartbeatMs, version: NODE_PROTOCOL_VERSION })

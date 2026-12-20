@@ -1,28 +1,48 @@
 import { createHash } from 'node:crypto'
 import { z } from 'zod'
-import { ConfigError, NAME_PATTERN, quotaProblem } from '../protocol.js'
+import { ConfigError, LABEL_LIMITS, NAME_PATTERN, quotaProblem } from '../protocol.js'
 import { parseSigningKey } from '../web-bot-auth.js'
 import type { ApiKeyEntry, EnrollmentSecret } from './server.js'
 
 /**
- * `name:sha256hex` pairs, comma-separated: one per node (or group of nodes) allowed to join. Generate an entry with
- * `browserbay secret` and give the node the secret and the relay the hash.
+ * `name:sha256hex[:labels[:exclusive]]`, comma-separated: one per node (or group of nodes) allowed to join. Generate an entry
+ * with `browserbay secret` and give the node the secret and the relay the hash.
+ *
+ * `labels` (joined with `+`) are the only labels a node with this secret may carry, and `exclusive` makes it take only slots
+ * that ask for one of them. An entry without labels lets the node carry the labels it declares.
  *
  * `allowEmpty` is for a box that runs its own node and has no remote ones; a standalone relay needs at least one.
  */
 export function parseEnrollmentSecrets(value: string, { allowEmpty = false } = {}): EnrollmentSecret[] {
+  const bad = (why: string) =>
+    new ConfigError(
+      `BROWSERBAY_ENROLLMENT_SECRETS must be comma-separated name:sha256hex[:label+label[:exclusive]] entries (${why})`
+    )
   const entries = value
     .split(',')
     .map((part) => part.trim())
     .filter(Boolean)
-    .map((part) => {
-      const separator = part.lastIndexOf(':')
-      const id = part.slice(0, separator).trim()
-      const sha256 = part.slice(separator + 1).trim()
-      if (separator < 1 || !NAME_PATTERN.test(id) || !/^[0-9a-f]{64}$/i.test(sha256)) {
-        throw new ConfigError('BROWSERBAY_ENROLLMENT_SECRETS must be comma-separated name:sha256hex pairs')
+    .map((part): EnrollmentSecret => {
+      const [id = '', sha256 = '', labelText = '', flag = '', ...extra] = part.split(':').map((field) => field.trim())
+      if (extra.length > 0) throw bad(`too many fields in "${id}"`)
+      if (!NAME_PATTERN.test(id)) throw bad(`"${id}" is not a valid name`)
+      if (!/^[0-9a-f]{64}$/i.test(sha256)) throw bad(`the hash for "${id}" is not a sha256 in hex`)
+      const labels = labelText
+        .split('+')
+        .map((label) => label.trim())
+        .filter(Boolean)
+      if (labels.length > LABEL_LIMITS.maxPerNode)
+        throw bad(`"${id}" names more than ${LABEL_LIMITS.maxPerNode} labels`)
+      const badLabel = labels.find((label) => label.length > LABEL_LIMITS.maxLength || !NAME_PATTERN.test(label))
+      if (badLabel !== undefined) throw bad(`"${badLabel}" is not a valid label`)
+      if (flag && flag !== 'exclusive') throw bad(`"${flag}" is not "exclusive"`)
+      if (flag && labels.length === 0) throw bad(`"${id}" is exclusive but names no label`)
+      return {
+        id,
+        sha256: sha256.toLowerCase(),
+        ...(labels.length > 0 ? { labels: [...new Set(labels)] } : {}),
+        ...(flag ? { exclusive: true } : {})
       }
-      return { id, sha256: sha256.toLowerCase() }
     })
   if (entries.length === 0 && !allowEmpty)
     throw new ConfigError('BROWSERBAY_ENROLLMENT_SECRETS needs at least one entry')

@@ -44,6 +44,23 @@ test('cli: `key <name>` also prints the relay entry for it, with its namespace a
   }
 })
 
+test('cli: `secret --labels` binds labels to the secret, and `--exclusive` keeps its nodes for them', () => {
+  const out = cli(['secret', 'org1', '--labels', 'site-org1+eu', '--exclusive']).stdout
+  const entry = /BROWSERBAY_ENROLLMENT_SECRETS=(\S+)/.exec(out)?.[1]
+  const [parsed] = parseEnrollmentSecrets(entry!)
+  assert.deepEqual([parsed!.id, parsed!.labels, parsed!.exclusive], ['org1', ['site-org1', 'eu'], true])
+  for (const bad of [
+    ['secret', 'x', '--exclusive'],
+    ['secret', 'x', '--labels', 'bad label'],
+    ['secret', 'x', '--labels'],
+    ['secret', 'x', '--bogus']
+  ]) {
+    const result = cli(bad)
+    assert.equal(result.status, 2, bad.join(' '))
+    assert.equal(result.stdout, '', 'a refused request prints no secret')
+  }
+})
+
 test('cli: `secret` prints a pair the node and the relay both accept, and that match each other', () => {
   const out = cli(['secret', 'edge']).stdout
   const secret = /BROWSERBAY_ENROLLMENT_SECRET=(\S+)/.exec(out)?.[1]

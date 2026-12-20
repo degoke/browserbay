@@ -4,6 +4,14 @@ All notable changes to browserbay are written here. The format follows [Keep a C
 
 ## [Unreleased]
 
+### Added
+
+- **Labels bound to an enrollment secret.** A `BROWSERBAY_ENROLLMENT_SECRETS` entry can name the labels that its nodes may carry, and make them exclusive: `org1:<sha256>:site-org1:exclusive`. Join several labels with `+`. The relay drops any other label that the node declares, and logs a warning. A node that declares no labels gets the entry's labels. `browserbay secret org1 --labels site-org1 --exclusive` prints such an entry. An entry without labels works as before.
+
+### Security
+
+- **A node can no longer take another node's slots by claiming its label**, when its enrollment secret carries labels. Bind labels to each secret when nodes belong to different owners.
+
 ## [0.3.0] - 2026-10-19
 
 ### Added
