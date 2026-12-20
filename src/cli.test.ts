@@ -32,8 +32,14 @@ test('cli: `key <name>` also prints the relay entry for it, with its namespace a
     { id: 'billing', sha256: parseApiKeys(confinedEntry!)[0]!.sha256, namespace: 'billing', maxSlots: 5 }
   ])
 
+  const tunnelsOnly = cli(['key', 'ops', '--namespace', 'ops', '--quota', '0']).stdout
+  const tunnelsOnlyEntry = /BROWSERBAY_API_KEYS=(\S+)/.exec(tunnelsOnly)?.[1]
+  assert.equal(parseApiKeys(tunnelsOnlyEntry!)[0]!.maxSlots, 0)
+  assert.match(tunnelsOnly, /BROWSERBAY_TUNNEL_KEYS/)
+
   for (const bad of [
     ['key', 'bad name'],
+    ['key', 'x', '--quota', '0'],
     ['key', 'x', '--quota', '5'],
     ['key', 'x', '--bogus', '1'],
     ['key', 'x', '--namespace']

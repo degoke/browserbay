@@ -64,6 +64,8 @@ export interface BrowserNodeOptions {
   trustedSpki?: string[]
   /** The targets this node opens TCP tunnels to (BROWSERBAY_TUNNEL_ALLOW). Empty or left out: none. */
   tunnelAllow?: string[]
+  /** A slot's allowed name may resolve to a private network address (BROWSERBAY_ALLOW_PRIVATE_HOSTS). Needs process isolation. */
+  allowPrivateHosts?: boolean
   /** What this node's operator calls it: a slot can ask for them (`nodeLabels`), and the relay only places it on a node that has them all. */
   labels?: string[]
   /** Only take slots that ask for one of this node's labels, so ordinary slots do not fill (say) a machine on a home connection. */
@@ -107,8 +109,14 @@ export async function startBrowserNode(options: BrowserNodeOptions): Promise<Bro
     isolation = 'context',
     labels = [],
     exclusive = false,
+    allowPrivateHosts = false,
     logger = {}
   } = options
+  if (allowPrivateHosts && isolation !== 'process') {
+    throw new ConfigError(
+      'Allowing private hosts needs process isolation: only then is a slot held to its allowed hosts.'
+    )
+  }
   // One signer for the node: the key is read once, and a bad one stops the node here, before it takes a slot.
   let signing: SigningHost | undefined
   try {
@@ -125,6 +133,7 @@ export async function startBrowserNode(options: BrowserNodeOptions): Promise<Bro
     NODE_FEATURE.proxy,
     // So is a list of allowed hosts: a slot's own Chromium is put behind its forwarder whole, with no name resolution of its own.
     ...(isolation === 'process' ? [NODE_FEATURE.locale, NODE_FEATURE.allowHosts] : []),
+    ...(isolation === 'process' && allowPrivateHosts ? [NODE_FEATURE.privateHosts] : []),
     ...signingFeatures(signing),
     ...(options.tunnelAllow?.length ? [NODE_FEATURE.tunnel] : [])
   ]
@@ -181,7 +190,8 @@ export async function startBrowserNode(options: BrowserNodeOptions): Promise<Bro
           profileRoot: options.profileDir,
           logger,
           xvfb: options.xvfb,
-          signing
+          signing,
+          allowPrivateHosts
         })
       : undefined
 

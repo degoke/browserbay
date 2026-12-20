@@ -147,7 +147,8 @@ type AcquireOptions struct {
 	// false can be asked for.
 	SignRequests *bool
 	// AllowHosts are the only hosts the slot's browser may reach: "name", "*.domain" or an IP address, each optionally with
-	// ":port". A name that resolves to a private, loopback or link-local address is refused. Only a box whose nodes run
+	// ":port". A name that resolves to a loopback, link-local or metadata address is refused. A name that resolves to a
+	// private address is refused too, unless the node sets BROWSERBAY_ALLOW_PRIVATE_HOSTS=true. Only a box whose nodes run
 	// BROWSERBAY_ISOLATION=process can do it: Acquire fails with [ErrUnsupported] otherwise, and with one older than the option.
 	AllowHosts []string
 }
@@ -431,7 +432,7 @@ func (c *Client) makeSlot(stored StoredSlot) (*Slot, error) {
 var unknownField = regexp.MustCompile(`^Unknown field "(\w+)"$`)
 
 // Acquire takes a browser. It fails with [ErrNoCapacity] when the box stays full for the whole wait, with
-// [ErrQuotaExceeded] when the API key's quota is used up, with [ErrForbidden] when the key may not use this run id, with
+// [ErrQuotaExceeded] when the API key's quota is used up (or is 0), with [ErrForbidden] when the key may not use this run id, with
 // [ErrUnsupported] when options were asked for and the box cannot give them (a browser made without them is released
 // first), with [ErrInvalidArgument] (before sending anything) when an option is one the box would refuse, and with an
 // *[Error] for any other answer it cannot use.

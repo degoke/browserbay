@@ -33,12 +33,12 @@ export const NODE_PROTOCOL_VERSION = 1
 const NAME_CHARS = '[\\w.-]'
 export const NAME_PATTERN = new RegExp(`^${NAME_CHARS}+$`)
 
-/** A key's quota of slots: a whole number of 1 or more, up to six digits. */
-export const QUOTA_PATTERN = /^[1-9]\d{0,5}$/
+/** A key's quota of slots: a whole number up to six digits. `0` is a key that opens tunnels and takes no slot. */
+export const QUOTA_PATTERN = /^(0|[1-9]\d{0,5})$/
 
 /** Why a key's quota cannot be used, or undefined. Shared by the relay's settings and `browserbay key`. */
 export function quotaProblem(quota: string, namespace: string | undefined) {
-  if (!QUOTA_PATTERN.test(quota)) return 'a quota must be a whole number of 1 or more'
+  if (!QUOTA_PATTERN.test(quota)) return 'a quota must be a whole number of 0 or more'
   if (!namespace) return "a quota needs a namespace: it counts that namespace's slots"
   return undefined
 }
@@ -67,6 +67,8 @@ export const NODE_FEATURE = {
   unsigned: 'unsigned',
   /** `SlotOptions.allowHosts`: the slot's browser reaches only those hosts. Only a node with a Chromium per slot has it. */
   allowHosts: 'allow-hosts',
+  /** An allowed host may resolve to a private network address on this node (BROWSERBAY_ALLOW_PRIVATE_HOSTS). No slot asks for it. */
+  privateHosts: 'private-hosts',
   /** The node opens TCP tunnels to the targets its operator lists (BROWSERBAY_TUNNEL_ALLOW): see `tunnel.open`. */
   tunnel: 'tunnel'
 } as const

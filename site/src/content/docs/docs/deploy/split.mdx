@@ -103,6 +103,8 @@ A node can also carry a service's plain HTTPS to a host on its own network, such
 
    `ops` is the name of the key in `BROWSERBAY_API_KEYS`. Join several labels with `+`.
 
+   To keep the key from taking browsers, give it a quota of `0`: `ops:<sha256>:ops:0`. Its acquires then get `429 quota_exceeded`.
+
 4. In the service, send `CONNECT ehr.local:443` to the relay. Put the API key in `Proxy-Authorization`, and the label in `X-Browserbay-Node-Label`. The Go client does this for you:
 
    ```go
@@ -114,12 +116,36 @@ A node can also carry a service's plain HTTPS to a host on its own network, such
 
 The relay sees only the bytes of the connection. TLS runs from the service to the target.
 
-The node refuses a target that is not on its list. It resolves a name itself, and refuses a name that resolves to a loopback, link-local, or metadata address. A name may resolve to a private address, because a host on the site's network is what a tunnel is for. An address on the list is reached as listed.
+The node refuses a target that is not on its list. It resolves a name itself, and refuses a name that resolves to a loopback, link-local, or metadata address (169.254.169.254, fd00:ec2::254, 100.100.100.200). A name may resolve to a private address, because a host on the site's network is what a tunnel is for. An address on the list is reached as listed.
 
 <Aside type="caution">
   Reach the relay directly, or through a load balancer that passes `CONNECT`. Many HTTP reverse proxies and hosting
   platforms refuse `CONNECT`. The client then fails with `ErrUnsupported`.
 </Aside>
+
+## Hold a site's browsers to its hosts
+
+A slot with `allowHosts` cannot reach a name that resolves to a private address. A site's systems, such as `ehr.local` at `10.0.0.5`, have private addresses. To hold a slot on the site's node to those systems:
+
+1. On the node, set:
+
+   ```sh
+   BROWSERBAY_ISOLATION=process
+   BROWSERBAY_ALLOW_PRIVATE_HOSTS=true
+   ```
+
+2. In the service, acquire the slot with the site's label and its hosts:
+
+   ```ts
+   const slot = await box.acquire({
+     runId: 'portal-1',
+     maxLifetimeSeconds: 600,
+     nodeLabels: ['site-org1'],
+     allowHosts: ['ehr.local']
+   })
+   ```
+
+The node then lists `private-hosts` in its features (`GET /v1/nodes`). An allowed name may resolve to 10/8, 172.16/12, 192.168/16, 100.64/10, or fc00::/7. The node still refuses a host that is not on the list. It also refuses loopback, link-local, and metadata addresses (169.254.169.254, fd00:ec2::254, 100.100.100.200), by name and by address.
 
 ## Revoking an enrollment secret
 

@@ -44,6 +44,7 @@ A slot can be held to a list of hosts (`allowHosts`). Use it when the pages a sl
 
 - **The slot reaches only the hosts on the list.** Every request, WebSocket, and worker of the slot's browser goes through the slot's forwarder on the node, and the forwarder refuses any other host. A context that the client makes is held too, and cannot name a proxy of its own.
 - **The browser resolves no name itself.** The node starts the slot's Chromium with name resolution off. The forwarder resolves an allowed name, and connects only to an address that is not private, loopback, link-local, or the metadata service. An allowed name that resolves only to such an address is refused.
+- **A node can allow private addresses.** With `BROWSERBAY_ALLOW_PRIVATE_HOSTS=true`, an allowed name may resolve to a private network address (10/8, 172.16/12, 192.168/16, 100.64/10, fc00::/7). Loopback, link-local, and metadata addresses stay refused. Set it only on a node that exists to reach its own network, such as a site's node.
 - **An address on the list is reached as listed**, even a private or loopback one. Put an address on the list only when you mean the slot to reach it.
 - **WebRTC sends no UDP** past the forwarder.
 - **With a proxy, the proxy resolves the names.** The forwarder still refuses hosts that are not on the list. A slot with allowed hosts cannot use `proxy.bypass`.
@@ -55,8 +56,9 @@ Tested against real Chromium in `test/allow-hosts.browser.test.ts`.
 A node with `BROWSERBAY_TUNNEL_ALLOW` opens TCP tunnels into its own network ([Open tunnels to a site's network](/docs/deploy/split/#open-tunnels-to-a-sites-network)).
 
 - **Three parties must agree.** The node's operator lists the targets. The relay's operator lets an API key use the node's label (`BROWSERBAY_TUNNEL_KEYS`). The node's enrollment secret carries the label, so another node cannot claim it.
-- **The node refuses a name that resolves to loopback, link-local, or the metadata service.** It allows a private address, because that is where a site's hosts are.
+- **The node refuses a name that resolves to loopback, link-local, or a metadata service** (169.254.169.254, fd00:ec2::254, 100.100.100.200). It allows any other private address, because that is where a site's hosts are.
 - **The relay sees only the bytes.** Use TLS to the target, and check its certificate.
+- **A key for tunnels only takes no browser.** Give it a quota of `0` in `BROWSERBAY_API_KEYS`.
 
 ## What it does not do
 

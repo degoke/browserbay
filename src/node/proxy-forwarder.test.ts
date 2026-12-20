@@ -450,6 +450,65 @@ test('allowed hosts: an address the list names is reached as named, even on loop
   assert.equal(forwarder.reply, NOT_ALLOWED)
 })
 
+test('allowed private hosts: an allowed name on the node’s private network is connected to', async () => {
+  const destination = await echo()
+  const dialled: string[] = []
+  const at = await forwarderFor(undefined, {
+    allowHosts: ['ehr.local', '*.hospital.internal'],
+    allowPrivateHosts: true,
+    lookup: async (host: string) => (host === 'ehr.local' ? ['127.0.0.1', '10.20.30.40'] : ['fd12::7']),
+    // The private address stands for the hospital's EHR: the test reaches it on the echo server instead.
+    connect: (host: string) => (dialled.push(host), connect(destination, '127.0.0.1'))
+  })
+  const ehr = await socksClient(at, { name: 'ehr.local', port: 443 })
+  assert.equal(ehr.reply, 0)
+  ehr.socket.write('hi')
+  assert.equal((await ehr.input.read(2))!.toString(), 'hi')
+  ehr.socket.destroy()
+  const lab = await socksClient(at, { name: 'lab.hospital.internal', port: 443 })
+  assert.equal(lab.reply, 0)
+  lab.socket.destroy()
+  assert.deepEqual(dialled, ['10.20.30.40', 'fd12::7'], 'the loopback address of ehr.local is skipped')
+})
+
+test('allowed private hosts: other hosts, loopback, link-local and metadata stay refused, by name and by address', async () => {
+  const dialled: string[] = []
+  const options = (addresses: string[]) => ({
+    allowHosts: ['ehr.local'],
+    allowPrivateHosts: true,
+    lookup: async () => addresses,
+    connect: (host: string) => {
+      dialled.push(host)
+      throw new Error('never dialled')
+    }
+  })
+  const at = await forwarderFor(undefined, options(['10.20.30.40']))
+  for (const name of ['evil.test', 'ehr.local.evil.test', '10.20.30.41', '127.0.0.1', '169.254.169.254']) {
+    const { reply } = await socksClient(at, { name, port: 443 })
+    assert.equal(reply, NOT_ALLOWED, name)
+  }
+  for (const raw of [
+    [127, 0, 0, 1],
+    [169, 254, 169, 254],
+    [10, 20, 30, 40]
+  ]) {
+    const { reply } = await socksClient(at, { atyp: 1, raw: Buffer.from(raw), port: 443 })
+    assert.equal(reply, NOT_ALLOWED, raw.join('.'))
+  }
+  for (const address of ['127.0.0.1', '169.254.169.254', '::1', 'fe80::1', 'fd00:ec2::254', '100.100.100.200']) {
+    const named = await forwarderFor(undefined, options([address]))
+    const { reply } = await socksClient(named, { name: 'ehr.local', port: 443 })
+    assert.equal(reply, NOT_ALLOWED, address)
+  }
+  assert.deepEqual(dialled, [])
+})
+
+test('without allowed private hosts, an allowed name on a private network is refused as before', async () => {
+  const at = await forwarderFor(undefined, { allowHosts: ['ehr.local'], lookup: async () => ['10.20.30.40'] })
+  const { reply } = await socksClient(at, { name: 'ehr.local', port: 443 })
+  assert.equal(reply, NOT_ALLOWED)
+})
+
 test('allowed hosts with a proxy: the proxy is only asked for the allowed hosts', async () => {
   const destination = await echo()
   const proxy = await httpProxy({ destination })

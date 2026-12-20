@@ -17,7 +17,8 @@ var (
 	ErrForbidden = errors.New("the API key is not allowed to do this")
 
 	// ErrQuotaExceeded is what [Client.Acquire] fails with when the API key's namespace already holds as many browsers
-	// as its quota allows. Unlike [ErrNoCapacity] it is answered at once: the box does not wait for a slot to free up.
+	// as its quota allows, or when its quota is 0 (a key for tunnels only). Unlike [ErrNoCapacity] it is answered at once:
+	// the box does not wait for a slot to free up.
 	// Test for it with errors.Is; the error also unwraps to an *[Error] with Status 429.
 	ErrQuotaExceeded = errors.New("this API key's quota of browsers is used up")
 

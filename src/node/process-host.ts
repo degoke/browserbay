@@ -74,6 +74,8 @@ export interface ProcessHostOptions {
   forwarder?: ProxyForwarderOptions & { start?: typeof startProxyForwarder }
   /** How this node signs requests, when it does. */
   signing?: SigningHost
+  /** A slot's allowed name may resolve to a private network address (BROWSERBAY_ALLOW_PRIVATE_HOSTS). */
+  allowPrivateHosts?: boolean
 }
 
 export interface ProcessHost extends Omit<RunHost, 'onRunEnded'> {
@@ -174,6 +176,7 @@ export function createProcessHost(options: ProcessHostOptions): ProcessHost {
         const { start = startProxyForwarder, ...forwarderOptions } = options.forwarder ?? {}
         forwarder = await start(requested.proxy, {
           logger,
+          ...(options.allowPrivateHosts ? { allowPrivateHosts: true } : {}),
           ...forwarderOptions,
           ...(requested.allowHosts ? { allowHosts: requested.allowHosts } : {})
         })

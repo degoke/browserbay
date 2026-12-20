@@ -113,6 +113,7 @@
         },
         "exclusive": { "type": "boolean" },
         "isolation": { "enum": ["", "context", "process"] },
+        "allowPrivateHosts": { "type": "boolean" },
         "tunnelAllow": {
           "type": "array",
           "maxItems": 64,

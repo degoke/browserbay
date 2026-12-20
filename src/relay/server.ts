@@ -69,7 +69,7 @@ export interface ApiKeyEntry {
    * sees and releases such slots. A key without one reaches every slot and the node list.
    */
   namespace?: string
-  /** The most slots the namespace may hold at once (needs a namespace). */
+  /** The most slots the namespace may hold at once (needs a namespace). `0`: the key opens tunnels only. */
   maxSlots?: number
 }
 

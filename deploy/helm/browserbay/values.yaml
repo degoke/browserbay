@@ -147,6 +147,9 @@ node:
   # The targets these nodes open TCP tunnels to (BROWSERBAY_TUNNEL_ALLOW), as host:port, *.domain:port or address:port.
   # Needs labels, and a grant in relay.tunnelKeys. With networkPolicy on, allow private targets in extraEgress.
   tunnelAllow: []
+  # Let a slot's allowHosts name hosts on these nodes' private network (BROWSERBAY_ALLOW_PRIVATE_HOSTS). Loopback,
+  # link-local and metadata addresses stay refused. Needs isolation "process". With networkPolicy on, allow them in extraEgress.
+  allowPrivateHosts: false
   # Certificate authorities the browsers trust, beyond the system's (BROWSERBAY_EXTRA_CA_FILE). Give the PEM
   # certificates here, or name a ConfigMap you manage. A page signed by such an authority opens with no warning.
   extraCa:

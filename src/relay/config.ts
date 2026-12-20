@@ -54,7 +54,7 @@ export function parseEnrollmentSecrets(value: string, { allowEmpty = false } = {
  * `name:sha256hex[:namespace[:quota]]`, comma-separated: one per service allowed to create browsers. Make an entry with
  * `browserbay key <name>`. A key with a `namespace` can only create, see and release slots whose run id starts with
  * `<namespace>:`; `quota` caps how many slots that namespace holds at once, so it needs a namespace to count in
- * (`name:hash::5` is refused). Names, hashes and namespaces must each be unique across the entries.
+ * (`name:hash::5` is refused). A quota of `0` is a key for tunnels only (BROWSERBAY_TUNNEL_KEYS): it acquires no slot. Names, hashes and namespaces must each be unique across the entries.
  */
 export function parseApiKeys(value: string): ApiKeyEntry[] {
   const bad = (why: string) =>

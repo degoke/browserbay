@@ -67,7 +67,7 @@ class ForbiddenError(BrowserBayError):
 
 
 class QuotaExceededError(BrowserBayError):
-    """The API key's namespace already holds as many browsers as its quota allows (HTTP 429).
+    """The API key's namespace already holds as many browsers as its quota allows, or its quota is 0 (HTTP 429).
 
     Unlike :class:`NoCapacityError` the box answers at once: it does not wait for a slot to free up.
     """
@@ -418,12 +418,13 @@ class BrowserBay:
             whose browser it is. ``True`` needs a node that signs and ``False`` one that can leave a slot unsigned; left
             out (``None``), the node's own setting decides.
         :param allow_hosts: The only hosts the slot's browser may reach: ``name``, ``*.domain`` or an IP address, each
-            optionally with ``:port``. A name that resolves to a private, loopback or link-local address is refused. Only a
-            box whose nodes run ``BROWSERBAY_ISOLATION=process`` can.
+            optionally with ``:port``. A name that resolves to a loopback, link-local or metadata address is refused. A
+            name that resolves to a private address is refused too, unless the node sets
+            ``BROWSERBAY_ALLOW_PRIVATE_HOSTS=true``. Only a box whose nodes run ``BROWSERBAY_ISOLATION=process`` can.
         :raises NoCapacityError: The box stayed full for the whole wait.
         :raises UnsupportedError: Options were asked for and the box cannot give them (no node can, or the box is older
             than the options). A browser made without them is released first.
-        :raises QuotaExceededError: The API key's quota of browsers is used up.
+        :raises QuotaExceededError: The API key's quota of browsers is used up, or is 0.
         :raises ForbiddenError: The API key may not use this run id (it is confined to another namespace).
         :raises BrowserBayError: The box refused, answered oddly, or could not be reached.
         :raises ValueError: An argument is outside what the box accepts (nothing is sent).

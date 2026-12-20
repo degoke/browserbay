@@ -119,6 +119,10 @@ jobs:
           if helm template ci "$chart" -f "$chart/ci/in-cluster-values.yaml" --set 'node.tunnelAllow={a.example:443}' > /dev/null 2>&1; then
             echo "expected a failure for node.tunnelAllow without node.labels"; exit 1
           fi
+          # private hosts without a Chromium per slot must refuse to render
+          if helm template ci "$chart" -f "$chart/ci/in-cluster-values.yaml" --set node.allowPrivateHosts=true > /dev/null 2>&1; then
+            echo "expected a failure for node.allowPrivateHosts without node.isolation=process"; exit 1
+          fi
           # a misspelled setting must be an error (the values schema), not silently ignored
           if helm template ci "$chart" -f "$chart/ci/split-values.yaml" --set node.networkpolicy.enabled=true > /dev/null 2>&1; then
             echo "expected the values schema to reject a misspelled key"; exit 1

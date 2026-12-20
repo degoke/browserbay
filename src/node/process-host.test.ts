@@ -385,10 +385,10 @@ test('process host: headless slots start no display and their browser keeps the 
 
 /** A forwarder for the host to start: it records what it was given and whether it was closed. */
 function fakeForwarders({ failToStart = false } = {}) {
-  const started: Array<{ settings: any; url: string; closed: number }> = []
-  const start = (async (settings: unknown) => {
+  const started: Array<{ settings: any; options: any; url: string; closed: number }> = []
+  const start = (async (settings: unknown, options: unknown) => {
     if (failToStart) throw new Error('could not listen')
-    const entry = { settings, url: `socks5://127.9.9.${started.length + 1}:4000`, closed: 0 }
+    const entry = { settings, options, url: `socks5://127.9.9.${started.length + 1}:4000`, closed: 0 }
     started.push(entry)
     return { url: entry.url, close: async () => void entry.closed++ }
   }) as unknown as NonNullable<ProcessHostOptions['forwarder']>['start']
@@ -456,6 +456,21 @@ test('process host: a slot’s own browser is started in its time zone and langu
     )
   } finally {
     await processes.close()
+  }
+})
+
+test('process host: a node that allows private hosts says so to each slot’s forwarder, and only then', async () => {
+  for (const allowPrivateHosts of [true, false]) {
+    const forwarders = fakeForwarders()
+    const processes = host(fakeLauncher(), { forwarder: forwarders.options, allowPrivateHosts })
+    try {
+      await processes.createRun('s1', { allowHosts: ['ehr.local'] })
+      const { options } = forwarders.started[0]!
+      assert.deepEqual(options.allowHosts, ['ehr.local'])
+      assert.equal(options.allowPrivateHosts, allowPrivateHosts ? true : undefined)
+    } finally {
+      await processes.close()
+    }
   }
 })
 

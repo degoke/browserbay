@@ -46,7 +46,7 @@ Give the relay:    BROWSERBAY_API_KEYS=billing:<sha256>:billing:5   (comma-separ
 The service must create its browsers with namespace "billing".
 ```
 
-A name and a namespace may contain letters, digits, `_`, `.` and `-`. `--quota` needs `--namespace`.
+A name and a namespace may contain letters, digits, `_`, `.` and `-`. `--quota` needs `--namespace`. `--quota 0` makes a key for tunnels only: it acquires no browser.
 
 `key` always makes a new key. To use one you already have, hash it yourself: see [A key you already have](/docs/deploy/configuration/#a-key-you-already-have).
 

@@ -4,6 +4,9 @@ import {
   isForbiddenIp,
   isForbiddenProxyHost,
   isPrivateAddress,
+  isMetadataAddress,
+  isRefusedForTunnel,
+  isRefusedOnPrivateNetwork,
   parseProxyServer,
   proxyRulesAllowed
 } from './proxy-address.js'
@@ -180,5 +183,63 @@ test('a name held to allowed hosts may not resolve to a private, loopback, link-
   }
   for (const ip of ['93.184.216.34', '172.32.0.1', '100.128.0.1', '2606:4700::1111', '::ffff:93.184.216.34']) {
     assert.ok(!isPrivateAddress(ip), ip)
+  }
+})
+
+test('isMetadataAddress: the metadata services that sit on a private network, in every spelling', () => {
+  for (const ip of [
+    '100.100.100.200',
+    '::ffff:100.100.100.200',
+    '::100.100.100.200',
+    '64:ff9b::6464:64c8',
+    'fd00:ec2::254'
+  ]) {
+    assert.ok(isMetadataAddress(ip), ip)
+    assert.ok(isRefusedForTunnel(ip), ip)
+  }
+  for (const ip of ['100.100.100.201', '100.64.0.1', 'fd00:ec2::253', 'fd12::1', '10.0.0.1', 'example.com']) {
+    assert.ok(!isMetadataAddress(ip), ip)
+  }
+  for (const ip of ['127.0.0.1', '169.254.169.254', 'fe80::1']) assert.ok(isRefusedForTunnel(ip), ip)
+  for (const ip of ['10.0.0.1', '100.64.0.1', 'fd12::1', '93.184.216.34']) assert.ok(!isRefusedForTunnel(ip), ip)
+})
+
+test('isRefusedOnPrivateNetwork: private networks pass, this machine, its link and metadata services do not', () => {
+  for (const ip of [
+    '10.20.30.40',
+    '172.16.0.1',
+    '172.31.255.255',
+    '192.168.0.1',
+    '100.64.0.1',
+    '100.127.255.254',
+    'fc00::1',
+    'fd12:3456::1',
+    '::ffff:10.0.0.1',
+    '93.184.216.34',
+    '2606:4700::1111'
+  ]) {
+    assert.ok(!isRefusedOnPrivateNetwork(ip), ip)
+  }
+  for (const ip of [
+    '127.0.0.1',
+    '0.0.0.0',
+    '169.254.169.254',
+    '169.254.1.1',
+    '100.100.100.200',
+    '::1',
+    '::',
+    'fe80::1',
+    'fd00:ec2::254',
+    '::ffff:127.0.0.1',
+    '::ffff:169.254.169.254',
+    '198.18.0.1',
+    '224.0.0.1',
+    'ff02::1',
+    '2001:db8::1',
+    '64:ff9b::a00:1',
+    '::ffff:100.100.100.200',
+    '64:ff9b::6464:64c8'
+  ]) {
+    assert.ok(isRefusedOnPrivateNetwork(ip), ip)
   }
 })
