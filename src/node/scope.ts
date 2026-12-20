@@ -171,6 +171,8 @@ interface SessionRecord {
   setup?: Promise<void>
   /** The tail of the commands held for `setup`, so the ones that arrive later wait behind the ones held, in order. */
   queue?: Promise<void>
+  /** The client asked for target events on this session (`Target.setDiscoverTargets`): its own contexts' targets only. */
+  discover?: boolean
 }
 
 /** A session the hub holds for itself on a tab (or a frame in it) of a run whose requests are signed. Never a client's. */
@@ -216,7 +218,8 @@ const SESSION_BROWSER_METHODS = new Set([
   'Browser.setWindowBounds',
   'Browser.setDockTile'
 ])
-const SESSION_TARGET_METHODS = new Set(['Target.setAutoAttach', 'Target.detachFromTarget'])
+/** `Target.setDiscoverTargets` is answered by the hub, scoped to the run's contexts like the browser-level one (chromedp sends it). */
+const SESSION_TARGET_METHODS = new Set(['Target.setAutoAttach', 'Target.detachFromTarget', 'Target.setDiscoverTargets'])
 /**
  * Browser-wide in their effect (they would observe or disturb other runs), and ordinary page automation never needs them. IO
  * reads streams by a handle that is not tied to the session that was given it, so it is not offered at all (this
@@ -551,7 +554,7 @@ export function createCdpScope({
         const info = params.targetInfo
         if (!info) return
         targets.set(info.targetId, info)
-        return fanOutDiscovery(info.browserContextId, text)
+        return fanOutDiscovery(info.browserContextId, text, message)
       }
       case 'Target.targetDestroyed': {
         const info = targets.get(params.targetId)
@@ -559,7 +562,7 @@ export function createCdpScope({
         if (!info) return
         const run = runOf(info.browserContextId)
         for (const client of run?.clients ?? []) client.delivered.delete(params.targetId)
-        return fanOutDiscovery(info.browserContextId, text)
+        return fanOutDiscovery(info.browserContextId, text, message)
       }
       default:
         // On a dedicated browser the browser-wide domains the client may use (Tracing's data, say) belong to its one run.
@@ -572,8 +575,16 @@ export function createCdpScope({
     }
   }
 
-  function fanOutDiscovery(contextId: string | undefined, text: string) {
-    for (const client of runOf(contextId)?.clients ?? []) if (client.discover) client.sendRaw(text)
+  /** A target event goes to the run's clients that asked for discovery, at browser level and on each page session that did. */
+  function fanOutDiscovery(contextId: string | undefined, text: string, message: CdpMessage) {
+    const run = runOf(contextId)
+    if (!run) return
+    for (const client of run.clients) if (client.discover) client.sendRaw(text)
+    for (const [sessionId, record] of sessions) {
+      if (record.discover && run.clients.has(record.owner)) {
+        record.owner.send({ method: message.method, params: message.params, sessionId })
+      }
+    }
   }
 
   /**
@@ -947,6 +958,18 @@ export function createCdpScope({
       !client.windows.has(params.windowId)
     ) {
       return client.sendError(id, ERR_INVALID_PARAMS, 'Browser window not found', sessionId)
+    }
+    if (method === 'Target.setDiscoverTargets') {
+      record.discover = Boolean(params.discover)
+      client.send({ id, result: {}, sessionId })
+      if (record.discover) {
+        for (const info of targets.values()) {
+          if (ownsContext(client, info.browserContextId)) {
+            client.send({ method: 'Target.targetCreated', params: { targetInfo: info }, sessionId })
+          }
+        }
+      }
+      return
     }
     if (method === 'Target.detachFromTarget') {
       if (sessions.get(params.sessionId)?.owner !== client) {

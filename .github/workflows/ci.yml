@@ -48,6 +48,11 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec playwright install --with-deps chromium
+      # test/chromedp.browser.test.ts builds a chromedp program, as a Go service drives a slot.
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: test/chromedp/go.mod
+          cache-dependency-path: test/chromedp/go.sum
       - run: pnpm test:browser
 
   # The website (landing page and docs) must build. It is its own package, with its own lockfile.
