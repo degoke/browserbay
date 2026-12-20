@@ -59,6 +59,8 @@ export interface BrowserNodeOptions {
   display?: Display
   /** Turn `navigator.webdriver` off, which driving a browser over DevTools would turn on (default true). */
   hideWebdriver?: boolean
+  /** SPKI hashes of certificate authorities every browser of this node trusts, beyond the system's (BROWSERBAY_EXTRA_CA_FILE). */
+  trustedSpki?: string[]
   /** What this node's operator calls it: a slot can ask for them (`nodeLabels`), and the relay only places it on a node that has them all. */
   labels?: string[]
   /** Only take slots that ask for one of this node's labels, so ordinary slots do not fill (say) a machine on a home connection. */
@@ -97,6 +99,7 @@ export async function startBrowserNode(options: BrowserNodeOptions): Promise<Bro
     maxContexts = 5,
     display = 'headless',
     hideWebdriver = true,
+    trustedSpki = [],
     sandbox = false,
     isolation = 'context',
     labels = [],
@@ -162,6 +165,7 @@ export async function startBrowserNode(options: BrowserNodeOptions): Promise<Bro
           executable,
           display,
           hideWebdriver,
+          trustedSpki,
           sandbox,
           profileRoot: options.profileDir,
           logger,
@@ -173,7 +177,7 @@ export async function startBrowserNode(options: BrowserNodeOptions): Promise<Bro
   // DevTools over a pipe (fds 3 and 4): no port, and no size limit on what a screenshot or an evaluate result may be.
   const chromium = processHost
     ? undefined
-    : spawn(executable, chromiumArgs({ profileDir, display, sandbox, hideWebdriver }), {
+    : spawn(executable, chromiumArgs({ profileDir, display, sandbox, hideWebdriver, trustedSpki }), {
         stdio: ['ignore', 'ignore', 'inherit', 'pipe', 'pipe'],
         // Not the node's own environment: it holds this box's secrets, and pages the browser runs are not trusted with them.
         env: chromiumEnv(process.env, xvfb?.env)

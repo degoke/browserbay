@@ -3,6 +3,8 @@ title: Configuration
 description: Every environment variable the relay, the nodes and the all-in-one box read.
 ---
 
+import { Aside } from '@astrojs/starlight/components'
+
 All settings are environment variables. There are no config files.
 
 ## Relay
@@ -42,6 +44,7 @@ Used by `browserbay node`, and by the node inside `browserbay start`.
 | `BROWSERBAY_CHROMIUM_SANDBOX`         | `false`                    | `true` keeps Chromium's own sandbox on. It needs user namespaces. See [Trust and isolation](/docs/security/trust/).                                                                                                                                                                                                                                                                                                                                                |
 | `BROWSERBAY_HEADLESS`                 | `true` (the image: `xvfb`) | `xvfb` runs a headful browser on a virtual display the node starts: no `HeadlessChrome` in its user agent. It is the Docker image's default, and it needs Xvfb (the image has it). `true` is headless, with about 150 MB less per node. `false` is headful on the display `DISPLAY` names. With `BROWSERBAY_ISOLATION=process` each slot gets a display of its own. See [Avoid bot blocks](/docs/guides/avoid-bot-blocks/).                                        |
 | `BROWSERBAY_WEBDRIVER_FLAG`           | `hide`                     | `hide` turns `navigator.webdriver` off, which driving a browser over DevTools turns on. `keep` leaves it on, for a browser that says what it is.                                                                                                                                                                                                                                                                                                                   |
+| `BROWSERBAY_EXTRA_CA_FILE`            | none                       | A PEM file of certificate authorities that every slot's browser trusts, beyond the system's. See [Trust a private certificate authority](#trust-a-private-certificate-authority).                                                                                                                                                                                                                                                                                  |
 | `BROWSERBAY_PROFILE_DIR`              | a fresh temp dir           | Chromium's profile. With `BROWSERBAY_ISOLATION=process`, the directory each slot's profile is made in (`<dir>/<slot id>`, removed with the slot).                                                                                                                                                                                                                                                                                                                  |
 | `BROWSERBAY_CHROMIUM_ENV_PASSTHROUGH` | none                       | Comma-separated names of environment variables the browser should also see. Never passes `BROWSERBAY_*`.                                                                                                                                                                                                                                                                                                                                                           |
 | `BROWSERBAY_CHROMIUM_EXECUTABLE`      | the image's                | A Chromium other than the one in the image.                                                                                                                                                                                                                                                                                                                                                                                                                        |
@@ -110,3 +113,24 @@ With `process`, a slot's browser that crashes ends that slot only (its client is
 - The **slot token** reaches one slot's browser. See [Trust and isolation](/docs/security/trust/) for what that means.
 
 Make keys and secrets with the [CLI](/docs/reference/cli/): `browserbay key` and `browserbay secret <name>`.
+
+## Trust a private certificate authority
+
+To let a node's browsers open sites signed by your own authority, give the node its certificate:
+
+1. Put the authority's certificate in a PEM file on the node. The file can hold several certificates.
+2. Set `BROWSERBAY_EXTRA_CA_FILE` to the file's path.
+3. Restart the node.
+
+The node reads the file at start-up, and stops with an error if it cannot read a certificate from it. With Docker, mount the file:
+
+```sh
+docker run -v ./ca.pem:/etc/browserbay/ca.pem:ro -e BROWSERBAY_EXTRA_CA_FILE=/etc/browserbay/ca.pem ...
+```
+
+The node gives each Chromium the hash of each authority's public key (`--ignore-certificate-errors-spki-list`). A site whose chain holds none of these keys is checked as usual, so a site signed by another unknown authority still fails.
+
+<Aside type="caution">
+  Use this only for an authority that you control. Chromium accepts a chain that holds one of these keys with no other
+  check: an expired certificate or a certificate for another name also opens.
+</Aside>

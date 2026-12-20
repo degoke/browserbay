@@ -8,6 +8,7 @@ All notable changes to browserbay are written here. The format follows [Keep a C
 
 - **Labels bound to an enrollment secret.** A `BROWSERBAY_ENROLLMENT_SECRETS` entry can name the labels that its nodes may carry, and make them exclusive: `org1:<sha256>:site-org1:exclusive`. Join several labels with `+`. The relay drops any other label that the node declares, and logs a warning. A node that declares no labels gets the entry's labels. `browserbay secret org1 --labels site-org1 --exclusive` prints such an entry. An entry without labels works as before.
 - **`BROWSERBAY_HOST`**, the address the relay listens on (an IP address or `localhost`). Set it to `127.0.0.1` to keep a box that uses the host's network off the other interfaces. Empty is every interface, as before. The image's health check and the box's own node use this address.
+- **`BROWSERBAY_EXTRA_CA_FILE`**, a PEM file of certificate authorities that every slot's browser on the node trusts. The node gives Chromium the hash of each authority's public key, so a site signed by another unknown authority still fails. A chain that holds one of the keys is accepted with no other check, so use it only for an authority you control.
 
 ### Security
 

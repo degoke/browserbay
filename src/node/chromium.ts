@@ -44,12 +44,18 @@ export function chromiumArgs({
   display = 'headless',
   sandbox = false,
   hideWebdriver = true,
+  trustedSpki = [],
   extraArgs = []
 }: {
   profileDir: string
   display?: Display
   sandbox?: boolean
   hideWebdriver?: boolean
+  /**
+   * SPKI hashes of extra certificate authorities (BROWSERBAY_EXTRA_CA_FILE). Chromium accepts a chain that holds one of these
+   * keys, and still refuses any other chain it does not trust.
+   */
+  trustedSpki?: string[]
   /** What a slot's own browser is started with beyond the usual (see `slotBrowser`). They come before the start page. */
   extraArgs?: string[]
 }): string[] {
@@ -65,6 +71,7 @@ export function chromiumArgs({
     ...(sandbox ? [] : ['--no-sandbox']),
     '--disable-dev-shm-usage',
     '--window-size=1280,900',
+    ...(trustedSpki.length > 0 ? [`--ignore-certificate-errors-spki-list=${trustedSpki.join(',')}`] : []),
     ...(display === 'headless'
       ? // A headless browser's screen is 800x600 inside a 1280x900 window, which no real display is.
         ['--headless=new', '--screen-info={1920x1080}']

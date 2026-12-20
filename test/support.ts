@@ -20,6 +20,9 @@ import { createRelayServer } from '../src/relay/server.js'
 
 export const enabled = process.env.PLAYWRIGHT_BROWSER_TESTS === '1'
 
+/** The Chromium the tests run: Playwright's, or BROWSERBAY_CHROMIUM_EXECUTABLE. */
+export const chromiumExecutable = () => process.env.BROWSERBAY_CHROMIUM_EXECUTABLE || chromium.executablePath()
+
 /**
  * The display the whole suite runs on: BROWSERBAY_HEADLESS=xvfb runs every node, and the Chromium of launchChromium, headful
  * on a virtual display, which is what the image ships. CI runs the suite once each way. The nodes the tests start are
@@ -118,6 +121,7 @@ export async function startBox(
     display?: Display
     isolation?: Isolation
     hideWebdriver?: boolean
+    trustedSpki?: string[]
     labels?: string[]
     exclusive?: boolean
     maxContexts?: number
@@ -151,10 +155,11 @@ export async function startBox(
     enrollmentSecret: BOX_SECRET,
     nodeId: 'browser-test-node',
     maxContexts: options.maxContexts ?? 4,
-    executable: chromium.executablePath(),
+    executable: chromiumExecutable(),
     display: options.display ?? (xvfb ? 'xvfb' : 'headless'),
     isolation: options.isolation,
     hideWebdriver: options.hideWebdriver,
+    trustedSpki: options.trustedSpki,
     labels: options.labels,
     exclusive: options.exclusive,
     ...(options.webBotAuth
@@ -194,7 +199,7 @@ export async function launchChromium() {
   const profile = await mkdtemp(join(tmpdir(), 'browserbay-test-'))
   const display = xvfb ? await startXvfb() : undefined
   const child: ChildProcess = spawn(
-    chromium.executablePath(),
+    chromiumExecutable(),
     [
       '--remote-debugging-port=0',
       `--user-data-dir=${profile}`,

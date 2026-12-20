@@ -58,6 +58,8 @@ export interface ProcessHostOptions {
   /** With `xvfb`, each slot gets a virtual display of its own, ended with it. */
   display?: Display
   hideWebdriver?: boolean
+  /** SPKI hashes of extra certificate authorities each slot's Chromium trusts. */
+  trustedSpki?: string[]
   sandbox?: boolean
   /** A directory to make each slot's profile in (as `<dir>/<slot id>`). A fresh temporary directory per slot when omitted. */
   profileRoot?: string
@@ -104,6 +106,7 @@ export function createProcessHost(options: ProcessHostOptions): ProcessHost {
     executable,
     display = 'headless',
     hideWebdriver = true,
+    trustedSpki = [],
     sandbox = false,
     profileRoot,
     startTimeoutMs = START_TIMEOUT_MS,
@@ -179,7 +182,7 @@ export function createProcessHost(options: ProcessHostOptions): ProcessHost {
       // DevTools over a pipe (fds 3 and 4): no port, and no size limit on a screenshot or an evaluate result.
       child = spawnChromium(
         executable,
-        chromiumArgs({ profileDir, display, sandbox, hideWebdriver, extraArgs: browser.args }),
+        chromiumArgs({ profileDir, display, sandbox, hideWebdriver, trustedSpki, extraArgs: browser.args }),
         {
           stdio: ['ignore', 'ignore', 'inherit', 'pipe', 'pipe'],
           // Not the node's own environment: it holds this box's secrets, and pages the browser runs are not trusted with them.

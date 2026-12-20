@@ -35,6 +35,7 @@ test('node settings: the defaults, and each of the node’s own settings read fr
     profileDir: '/data/profile',
     display: 'host',
     hideWebdriver: true,
+    trustedSpki: [],
     labels: [],
     exclusive: false,
     sandbox: true,

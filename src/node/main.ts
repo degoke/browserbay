@@ -32,6 +32,8 @@
  *   BROWSERBAY_WEB_BOT_AUTH_TTL_SECONDS      how long a signature is good for (default 60)
  *   BROWSERBAY_WEBDRIVER_FLAG                'hide' (default) turns navigator.webdriver off, which driving a browser over
  *                                            DevTools would otherwise turn on; 'keep' leaves it on
+ *   BROWSERBAY_EXTRA_CA_FILE                 a PEM file of certificate authorities every slot's browser trusts, beyond the
+ *                                            system's (matched by public key: a chain that holds one of them)
  *   BROWSERBAY_PROFILE_DIR                   Chromium's profile (default: a fresh temporary directory); with
  *                                            BROWSERBAY_ISOLATION=process, where each slot's profile is made
  *   BROWSERBAY_CHROMIUM_EXECUTABLE           a Chromium other than the one in the image
@@ -46,6 +48,7 @@ import { LABEL_LIMITS, NAME_PATTERN, NODE_LIMITS } from '../protocol.js'
 import type { AgentLogger } from './agent.js'
 import { ConfigError, startBrowserNode, type BrowserNode, type Isolation } from './browser-node.js'
 import type { Display } from './chromium.js'
+import { readExtraCa } from './extra-ca.js'
 import { parseAgent, parseSigningKey } from '../web-bot-auth.js'
 import type { WebBotAuthSettings } from './signing.js'
 
@@ -56,6 +59,7 @@ export interface NodeSettings {
   profileDir: string | undefined
   display: Display
   hideWebdriver: boolean
+  trustedSpki: string[]
   labels: string[]
   exclusive: boolean
   /** Left out when the node does not sign. */
@@ -155,6 +159,7 @@ export function parseNodeSettings(env: NodeJS.ProcessEnv = process.env): NodeSet
     profileDir: env.BROWSERBAY_PROFILE_DIR || undefined,
     display,
     hideWebdriver: webdriver === 'hide',
+    trustedSpki: readExtraCa(env.BROWSERBAY_EXTRA_CA_FILE),
     labels: [...new Set(labels)],
     exclusive,
     ...(webBotAuth ? { webBotAuth } : {}),
