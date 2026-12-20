@@ -4,9 +4,12 @@ All notable changes to browserbay are written here. The format follows [Keep a C
 
 ## [Unreleased]
 
+## [0.4.3] - 2026-12-20
+
 ### Fixed
 
 - **`chromedp.WaitNewTarget` could miss a popup.** The hub attaches to each new tab for a moment. While it held a popup, target events reported `attached: true`, and chromedp skips an attached target. The program then waited until its deadline. Target events, `Target.getTargets`, and `Target.getTargetInfo` now count only the sessions of clients in `attached`.
+- **The box image is published again.** The `ghcr.io/degoke/browserbay:0.4.2` image was never published: the arm64 build could not download Chromium. Use `0.4.3`. The image build now retries the download.
 
 ## [0.4.2] - 2026-12-20
 
@@ -128,7 +131,8 @@ First release.
 - **Docker images**, `ghcr.io/degoke/browserbay` (Chromium included) and `ghcr.io/degoke/browserbay-relay`, and a Compose file.
 - A protocol version check between the relay and its nodes.
 
-[Unreleased]: https://github.com/degoke/browserbay/compare/v0.4.2...HEAD
+[Unreleased]: https://github.com/degoke/browserbay/compare/v0.4.3...HEAD
+[0.4.3]: https://github.com/degoke/browserbay/compare/v0.4.2...v0.4.3
 [0.4.2]: https://github.com/degoke/browserbay/compare/v0.4.1...v0.4.2
 [0.4.1]: https://github.com/degoke/browserbay/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/degoke/browserbay/compare/v0.3.0...v0.4.0
