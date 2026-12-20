@@ -99,13 +99,25 @@ export function chromiumArgs({
  * WebRTC can send UDP past an HTTP or SOCKS proxy, to a STUN server, and so tell a page the machine's real address. With
  * `disable_non_proxied_udp` it uses no UDP that does not go through the proxy.
  *
+ * `heldTo` is the forwarder of a slot held to its allowed hosts (`allowHosts`): the whole browser is put behind it, and its own
+ * name resolution is turned off, so no context, worker or lookup of the slot's browser goes round the forwarder's list.
+ *
  * The language is set three ways because Linux Chromium reads it from the environment (LANGUAGE first), and a flag for what it
  * puts in `Accept-Language` and `navigator.languages`.
  */
-export function slotBrowser(slot: { proxied?: boolean; timezone?: string; locale?: string }) {
+export function slotBrowser(slot: { proxied?: boolean; timezone?: string; locale?: string; heldTo?: string }) {
   const env: Record<string, string> = {}
   const args: string[] = []
-  if (slot.proxied) args.push('--force-webrtc-ip-handling-policy=disable_non_proxied_udp')
+  if (slot.proxied || slot.heldTo) args.push('--force-webrtc-ip-handling-policy=disable_non_proxied_udp')
+  if (slot.heldTo) {
+    // Every context of this browser goes through the forwarder, and the browser resolves no name itself: the forwarder does.
+    const forwarder = new URL(slot.heldTo).hostname
+    args.push(
+      `--proxy-server=${slot.heldTo}`,
+      '--proxy-bypass-list=<-loopback>',
+      `--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE ${forwarder}`
+    )
+  }
   if (slot.timezone) env.TZ = slot.timezone
   if (slot.locale) {
     const language = slot.locale.split('-')[0]!

@@ -58,7 +58,9 @@ export const NODE_FEATURE = {
   /** The node can sign a slot's requests (Web Bot Auth): `SlotOptions.signRequests: true`. */
   sign: 'sign',
   /** The node can leave a slot's requests unsigned: `SlotOptions.signRequests: false`. A node that always signs does not have it. */
-  unsigned: 'unsigned'
+  unsigned: 'unsigned',
+  /** `SlotOptions.allowHosts`: the slot's browser reaches only those hosts. Only a node with a Chromium per slot has it. */
+  allowHosts: 'allow-hosts'
 } as const
 
 /**
@@ -139,6 +141,11 @@ export interface CreateSlotRequest {
    * a node that signs, `false` one that can leave it unsigned, and left out is the node's own default (`BROWSERBAY_WEB_BOT_AUTH`).
    */
   signRequests?: boolean
+  /**
+   * The only hosts the slot's browser may reach: `name`, `*.domain`, an IP address, each optionally with `:port`. A name that
+   * resolves to a private, loopback or link-local address is refused. Needs the `allow-hosts` feature.
+   */
+  allowHosts?: string[]
 }
 
 /** A proxy for one slot. The node reaches it through a forwarder of its own, so Chromium never holds the credentials. */
@@ -157,6 +164,7 @@ export interface SlotOptions {
   timezone?: string
   locale?: string
   signRequests?: boolean
+  allowHosts?: string[]
 }
 
 /**

@@ -203,7 +203,8 @@ test('every option is a request field, an applied name and something a node is a
     proxy: { server: 'http://203.0.113.5:8080' },
     timezone: 'Europe/Berlin',
     locale: 'de-DE',
-    signRequests: true
+    signRequests: true,
+    allowHosts: ['portal.example.com']
   }
   for (const name of OPTION_FIELDS) {
     assert.ok((REQUEST_FIELDS as readonly string[]).includes(name), `${name} is a field a request may carry`)
@@ -215,4 +216,34 @@ test('every option is a request field, an applied name and something a node is a
     assert.ok(featuresFor(parsed.value).length > 0, `${name} asks something of a node`)
     assert.ok(parseNodeSlotOptions(parsed.value).ok, `a node accepts ${name}`)
   }
+})
+
+test('allowHosts: a list of names, *.domains and addresses, each optionally with a port, and never with a proxy bypass', () => {
+  assert.deepEqual(
+    parseSlotOptions({ allowHosts: ['portal.hygeia.ng', '*.leadway.example', '127.0.0.1:18300', 'a.b', 'a.b'] }),
+    {
+      ok: true,
+      value: { allowHosts: ['portal.hygeia.ng', '*.leadway.example', '127.0.0.1:18300', 'a.b'] }
+    }
+  )
+  for (const bad of [
+    [],
+    'portal.example.com',
+    ['http://a.b'],
+    ['a.b/path'],
+    ['*.com:0'],
+    ['*'],
+    ['*.1.2.3.4'],
+    [''],
+    [5]
+  ]) {
+    const parsed = parseSlotOptions({ allowHosts: bad })
+    assert.ok(!parsed.ok, JSON.stringify(bad))
+  }
+  const withBypass = parseSlotOptions({
+    allowHosts: ['a.b'],
+    proxy: { server: 'http://203.0.113.5:8080', bypass: '*.internal' }
+  })
+  assert.deepEqual(withBypass, { ok: false, message: 'allowHosts cannot be used with proxy.bypass' })
+  assert.deepEqual(featuresFor({ allowHosts: ['a.b'] }), ['allow-hosts'])
 })

@@ -31,6 +31,9 @@ export function createScopeHost(scope: CdpScope, options: ScopeHostOptions = {})
       if (slot?.timezone !== undefined || slot?.locale !== undefined) {
         throw new SlotRefusedError('A shared browser cannot set a time zone or a language for one slot')
       }
+      if (slot?.allowHosts !== undefined) {
+        throw new SlotRefusedError('A shared browser cannot hold one slot to its allowed hosts')
+      }
       const signer = signerFor(slot ?? {}, signing)
       const forwarder = slot?.proxy ? await startForwarder(slot.proxy, forwarderOptions) : undefined
       try {

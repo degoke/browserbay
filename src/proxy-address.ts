@@ -83,6 +83,37 @@ export function isForbiddenIp(ip: string): boolean {
 }
 
 /**
+ * True for an address a slot held to its allowed hosts may not reach through a name: this machine, its link and the metadata
+ * service, and private, shared, multicast and reserved ranges. A name that resolves only to these is refused, so an allowed
+ * name cannot be pointed at the node's own network.
+ */
+export function isPrivateAddress(ip: string): boolean {
+  if (isForbiddenIp(ip)) return true
+  const v4 = ipv4Parts(ip)
+  if (v4) return privateIPv4(v4)
+  const v6 = ipv6Bytes(ip)
+  if (!v6) return true
+  const zeros = (from: number, to: number) => v6.slice(from, to).every((byte) => byte === 0)
+  if (zeros(0, 10) && v6[10] === 0xff && v6[11] === 0xff) return privateIPv4(v6.slice(12))
+  if (zeros(0, 12)) return true
+  // fc00::/7 unique local (the EC2 metadata service's fd00:ec2::254 is in it), ff00::/8 multicast, 2001:db8::/32 documentation.
+  if ((v6[0]! & 0xfe) === 0xfc || v6[0] === 0xff) return true
+  if (v6[0] === 0x20 && v6[1] === 0x01 && v6[2] === 0x0d && v6[3] === 0xb8) return true
+  if (v6[0] === 0 && v6[1] === 0x64 && v6[2] === 0xff && v6[3] === 0x9b) return privateIPv4(v6.slice(12))
+  return false
+}
+
+/** 10/8, 100.64/10, 172.16/12, 192.168/16, 198.18/15, multicast and reserved (224/3), on top of what isForbiddenIp covers. */
+const privateIPv4 = ([a = 0, b = 0]: number[]) =>
+  forbiddenIPv4([a, b]) ||
+  a === 10 ||
+  (a === 100 && b >= 64 && b <= 127) ||
+  (a === 172 && b >= 16 && b <= 31) ||
+  (a === 192 && b === 168) ||
+  (a === 198 && (b === 18 || b === 19)) ||
+  a >= 224
+
+/**
  * True for a host that is, or can be told by its spelling to be, this machine or its link. The URL parser's own reading of
  * the host is used, so every spelling a resolver would accept as an address is read as one.
  */

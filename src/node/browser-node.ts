@@ -120,7 +120,8 @@ export async function startBrowserNode(options: BrowserNodeOptions): Promise<Bro
   // set when a browser starts, so only a Chromium of its own per slot can.
   const features: string[] = [
     NODE_FEATURE.proxy,
-    ...(isolation === 'process' ? [NODE_FEATURE.locale] : []),
+    // So is a list of allowed hosts: a slot's own Chromium is put behind its forwarder whole, with no name resolution of its own.
+    ...(isolation === 'process' ? [NODE_FEATURE.locale, NODE_FEATURE.allowHosts] : []),
     ...signingFeatures(signing)
   ]
   const executable = options.executable ?? findChromium()

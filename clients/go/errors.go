@@ -21,7 +21,7 @@ var (
 	// Test for it with errors.Is; the error also unwraps to an *[Error] with Status 429.
 	ErrQuotaExceeded = errors.New("this API key's quota of browsers is used up")
 
-	// ErrUnsupported is what [Client.Acquire] fails with when it asked for a proxy, a time zone, a language or a node label
+	// ErrUnsupported is what [Client.Acquire] fails with when it asked for a proxy, a time zone, a language, a node label or allowed hosts
 	// and the box cannot give it: no node it has can (HTTP 422), or the box is older than the option and would have answered
 	// with a plain browser, which here is a browser that goes out from the box's own address. Nothing is left running: a
 	// browser made without what was asked for is released first. Test for it with errors.Is.

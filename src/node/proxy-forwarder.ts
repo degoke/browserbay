@@ -18,6 +18,10 @@
  *   - It is a tunnel and nothing else: it parses the SOCKS5 greeting and one CONNECT, then copies bytes. A destination that is not
  *     a plain host name or address is refused, so what a client of the forwarder sends cannot become a header upstream.
  *
+ * Held to a list of hosts (`allowHosts`), it refuses every other destination. Without a proxy it then connects itself: it resolves
+ * an allowed name, and connects only to an address of it that is not private, loopback or link-local. An address the list
+ * names itself is connected to as named.
+ *
  * Nothing here logs an address a slot connected to, or a credential.
  */
 import { randomInt } from 'node:crypto'
@@ -25,7 +29,8 @@ import { lookup as dnsLookup } from 'node:dns/promises'
 import { connect as netConnect, createServer, isIP, type Server, type Socket } from 'node:net'
 import { connect as tlsConnect } from 'node:tls'
 import type { ProxySettings } from '../protocol.js'
-import { isForbiddenIp, parseProxyServer, type ProxyServer } from '../proxy-address.js'
+import { allows, canonicalHost, parseAllowEntry, type AllowEntry } from '../host-allowlist.js'
+import { isForbiddenIp, isPrivateAddress, parseProxyServer, type ProxyServer } from '../proxy-address.js'
 import type { RequestSigner } from '../web-bot-auth.js'
 import type { RunContext } from './scope.js'
 
@@ -41,6 +46,10 @@ export interface ProxyForwarderOptions {
   lookup?: (host: string) => Promise<string[]>
   /** For tests: which addresses may not be connected to. Defaults to loopback, unspecified and link-local. */
   isForbidden?: (ip: string) => boolean
+  /** The only destinations the slot may reach (`SlotOptions.allowHosts`). Needed when there is no proxy. */
+  allowHosts?: string[]
+  /** For tests: which addresses a name held to `allowHosts` may not resolve to. Defaults to private ranges and this machine. */
+  isPrivate?: (ip: string) => boolean
   /** How long a connection to the proxy, and its answer, may take (default 10 s). */
   connectTimeoutMs?: number
   /** The most connections one forwarder carries at once (default 256). */
@@ -145,6 +154,9 @@ function byteReader(socket: Socket, timeoutMs: number) {
 }
 
 interface Destination {
+  /** The host as a URL parser reads it: a name is lower case, an address is in its one spelling. */
+  host: string
+  portNumber: number
   atyp: number
   /** The raw address bytes, in the form SOCKS5 sends them (a name is length-prefixed). */
   raw: Buffer
@@ -159,25 +171,39 @@ const ipv6Text = (bytes: Buffer) => {
   return groups.join(':')
 }
 
+/** `host:port` of every forwarder this process listens on: a slot held to its hosts never reaches another slot's forwarder. */
+const ownAddresses = new Set<string>()
+
 /** A destination host name as Chromium sends one: letters, digits and a few separators, nothing that could be a header. */
 const HOSTNAME = /^[A-Za-z0-9._~%-]{1,253}$/
 
+/**
+ * Starts a slot's forwarder: to `settings`' proxy, or, with no proxy, straight to the destinations `options.allowHosts` lets the
+ * slot reach.
+ */
 export async function startProxyForwarder(
-  settings: ProxySettings,
+  settings: ProxySettings | undefined,
   options: ProxyForwarderOptions = {}
 ): Promise<ProxyForwarder> {
-  const upstream = parseProxyServer(settings.server)
-  if (!upstream) throw new Error('The proxy address is not valid')
+  const upstream = settings ? parseProxyServer(settings.server) : undefined
+  if (settings && !upstream) throw new Error('The proxy address is not valid')
   const {
     logger = {},
     lookup = defaultLookup,
     isForbidden = isForbiddenIp,
+    isPrivate = isPrivateAddress,
     connectTimeoutMs = 10_000,
     maxConnections = 256,
     bindHost: preferredHost
   } = options
+  const allowList: AllowEntry[] | undefined = options.allowHosts?.map((text) => {
+    const entry = parseAllowEntry(text)
+    if (!entry) throw new Error('An allowed host is not valid')
+    return entry
+  })
+  if (!upstream && !allowList) throw new Error('A forwarder needs a proxy or a list of allowed hosts')
   const credentials =
-    settings.username === undefined ? undefined : { username: settings.username, password: settings.password ?? '' }
+    settings?.username === undefined ? undefined : { username: settings.username, password: settings.password ?? '' }
   let warnedAuth = false
 
   /** One address of the proxy that may be connected to, or a refusal. */
@@ -189,9 +215,45 @@ export async function startProxyForwarder(
     return allowed
   }
 
+  /** Whether the slot may reach a destination at all, before anything is dialled. */
+  function permitted(destination: Destination) {
+    if (isIP(destination.host) && ownAddresses.has(`${destination.host}:${destination.portNumber}`)) return false
+    return !allowList || allows(allowList, destination.host, destination.portNumber)
+  }
+
+  /** With no proxy: a connection to the destination itself, at an address that is not private unless the list named it. */
+  async function openDirect(destination: Destination): Promise<{ socket: Socket; ahead: Buffer }> {
+    let address = destination.host
+    if (!isIP(address)) {
+      const addresses = await lookup(address).catch(() => [] as string[])
+      if (addresses.length === 0) throw new TunnelError(REPLY.unreachable, 'The host could not be found')
+      const allowed = addresses.find((candidate) => !isPrivate(candidate))
+      if (!allowed) throw new TunnelError(REPLY.notAllowed, 'The host resolves to an address a slot may not use')
+      address = allowed
+    }
+    const socket: Socket = await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        connection.destroy()
+        reject(new TunnelError(REPLY.unreachable, 'The host did not accept the connection in time'))
+      }, connectTimeoutMs)
+      const connection = netConnect({ host: address, port: destination.portNumber })
+      connection.once('connect', () => {
+        clearTimeout(timer)
+        resolve(connection)
+      })
+      connection.once('error', () => {
+        clearTimeout(timer)
+        reject(new TunnelError(REPLY.refused, 'Could not connect to the host'))
+      })
+    })
+    return { socket, ahead: Buffer.alloc(0) }
+  }
+
   /** A connection to the proxy and, over it, to the destination: returned once it is a tunnel, with any bytes already read. */
   async function openTunnel(destination: Destination): Promise<{ socket: Socket; ahead: Buffer }> {
-    const address = await resolveUpstream(upstream!)
+    if (!permitted(destination)) throw new TunnelError(REPLY.notAllowed, 'The slot may not reach this host')
+    if (!upstream) return openDirect(destination)
+    const address = await resolveUpstream(upstream)
     const socket: Socket = await new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         connection.destroy()
@@ -334,11 +396,14 @@ export async function startProxyForwarder(
       if (atyp === 1) host = [...raw].join('.')
       else if (atyp === 4) host = ipv6Text(raw)
       else host = raw.subarray(1).toString('latin1')
-      if ((atyp === 3 && !HOSTNAME.test(host)) || port.readUInt16BE(0) === 0) {
+      const canonical = canonicalHost(host)
+      if ((atyp === 3 && !HOSTNAME.test(host)) || port.readUInt16BE(0) === 0 || !canonical) {
         reply(REPLY.addressUnsupported)
         return void client.end()
       }
       const destination: Destination = {
+        host: canonical,
+        portNumber: port.readUInt16BE(0),
         atyp: atyp!,
         raw: Buffer.from(raw),
         hostPort: `${atyp === 4 ? `[${host}]` : host}:${port.readUInt16BE(0)}`,
@@ -394,10 +459,13 @@ export async function startProxyForwarder(
   }
   server.on('error', () => undefined)
   const { port } = server.address() as { port: number }
+  const own = `${bindHost}:${port}`
+  ownAddresses.add(own)
 
   return {
     url: `socks5://${bindHost}:${port}`,
     async close() {
+      ownAddresses.delete(own)
       for (const client of clients) client.destroy()
       await new Promise<void>((resolve) => server.close(() => resolve()))
     }
@@ -409,24 +477,27 @@ export async function startProxyForwarder(
  * sends no request for localhost through a proxy unless that is said, and a slot that is meant to leave through its proxy
  * should not be able to reach the node's own loopback (the relay of a box, other slots' forwarders) just by asking for it.
  */
-export function contextProxy(forwarder: ProxyForwarder, settings: ProxySettings): RunContext {
+export function contextProxy(forwarder: ProxyForwarder, settings: ProxySettings | undefined): RunContext {
   return {
     proxyServer: forwarder.url,
-    proxyBypassList: ['<-loopback>', settings.bypass].filter(Boolean).join(';')
+    proxyBypassList: ['<-loopback>', settings?.bypass].filter(Boolean).join(';')
   }
 }
 
 /**
- * What a run is created with: the forwarder's address when the slot has a proxy, and a way to sign when its requests are signed.
+ * What a run is created with: the forwarder's address when the slot has one (a proxy, or allowed hosts), held for every context
+ * of the slot when it has allowed hosts, and a way to sign when its requests are signed.
  * Nothing at all (`undefined`) for a plain slot, so its context is made as it always was.
  */
 export function runContext(
   forwarder: ProxyForwarder | undefined,
   proxy: ProxySettings | undefined,
-  signer: RequestSigner | undefined
+  signer: RequestSigner | undefined,
+  { lockProxy = false }: { lockProxy?: boolean } = {}
 ): RunContext | undefined {
   const context: RunContext = {
-    ...(forwarder ? contextProxy(forwarder, proxy!) : {}),
+    ...(forwarder ? contextProxy(forwarder, proxy) : {}),
+    ...(forwarder && lockProxy ? { lockProxy: true } : {}),
     ...(signer ? { sign: (url: string) => signer.sign(url) } : {})
   }
   return Object.keys(context).length > 0 ? context : undefined

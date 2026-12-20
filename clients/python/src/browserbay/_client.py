@@ -77,7 +77,7 @@ class QuotaExceededError(BrowserBayError):
 
 
 class UnsupportedError(BrowserBayError):
-    """The box cannot give what ``acquire`` asked for: a proxy, a time zone, a language or a node label.
+    """The box cannot give what ``acquire`` asked for: a proxy, a time zone, a language, a node label or allowed hosts.
 
     Either no node it has can (HTTP 422), or the box is older than the option and would have answered with a plain browser,
     which here is a browser that goes out from the box's own address. Nothing is left running: a browser made without what
@@ -397,6 +397,7 @@ class BrowserBay:
         locale: Optional[str] = None,
         node_labels: Optional[Sequence[str]] = None,
         sign_requests: Optional[bool] = None,
+        allow_hosts: Optional[Sequence[str]] = None,
     ) -> "Slot":
         """Takes a browser.
 
@@ -416,6 +417,9 @@ class BrowserBay:
         :param sign_requests: Sign every request of the slot's browser (Web Bot Auth), so sites that know the box can tell
             whose browser it is. ``True`` needs a node that signs and ``False`` one that can leave a slot unsigned; left
             out (``None``), the node's own setting decides.
+        :param allow_hosts: The only hosts the slot's browser may reach: ``name``, ``*.domain`` or an IP address, each
+            optionally with ``:port``. A name that resolves to a private, loopback or link-local address is refused. Only a
+            box whose nodes run ``BROWSERBAY_ISOLATION=process`` can.
         :raises NoCapacityError: The box stayed full for the whole wait.
         :raises UnsupportedError: Options were asked for and the box cannot give them (no node can, or the box is older
             than the options). A browser made without them is released first.
@@ -459,6 +463,12 @@ class BrowserBay:
             if not isinstance(sign_requests, bool):
                 raise TypeError("sign_requests must be True or False")
             options["signRequests"] = sign_requests
+        if allow_hosts is not None:
+            if isinstance(allow_hosts, str) or not all(isinstance(host, str) for host in allow_hosts):
+                raise TypeError("allow_hosts must be a list of strings")
+            if len(allow_hosts) == 0:
+                raise ValueError("allow_hosts must name at least one host")
+            options["allowHosts"] = list(allow_hosts)
         request: Dict[str, Any] = {"runId": full_run_id, "maxLifetimeSeconds": lifetime, "waitMs": wait, **options}
         # What was asked for is exactly the options: the plain fields are not among them, whatever is added to either part.
         asked = list(options)
@@ -486,6 +496,13 @@ class BrowserBay:
             detail = f": {said}" if isinstance(said, str) and said else ""
             if status == 422:
                 raise UnsupportedError(f"The box cannot give this browser{detail}", 422)
+            # A relay older than an option refuses it as a field it does not know.
+            unknown = re.match(r'^Unknown field "(\w+)"$', said) if isinstance(said, str) else None
+            if unknown and unknown.group(1) in asked:
+                raise UnsupportedError(
+                    f"The box does not know {unknown.group(1)}: it is older than this option. "
+                    "Upgrade the box (its relay and nodes)"
+                )
             raise BrowserBayError(f"The browser service refused the request (400){detail}", 400)
         if not 200 <= status < 300:
             raise BrowserBayError(f"The browser service could not start a browser ({status})", status)

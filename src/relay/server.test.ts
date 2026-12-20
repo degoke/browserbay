@@ -1167,6 +1167,38 @@ test('a node whose enrollment secret was revoked cannot join again, and its slot
   }
 })
 
+test('a slot held to its hosts goes only to a node that can hold it, which is told the list', async () => {
+  const { relay, base, wsBase } = await startRelay({ unsupportedGraceMs: 0 })
+  const shared = await connectNode(wsBase, { nodeId: 'shared', features: ['proxy'] })
+  try {
+    await shared.welcomed()
+    const refused = await createSlot(base, { runId: 'a', maxLifetimeSeconds: 600, allowHosts: ['portal.example.com'] })
+    assert.equal(refused.status, 422)
+
+    const holding = await connectNode(wsBase, { nodeId: 'holding', features: ['proxy', 'locale', 'allow-hosts'] })
+    await holding.welcomed()
+    const created = await createSlot(base, {
+      runId: 'b',
+      maxLifetimeSeconds: 600,
+      allowHosts: ['portal.example.com', '*.insurer.test', '127.0.0.1:18300']
+    })
+    assert.equal(created.status, 201)
+    const body = (await created.json()) as { nodeId: string; applied: string[] }
+    assert.deepEqual([body.nodeId, body.applied], ['holding', ['allowHosts']])
+    const asked = holding.received.find((message) => message.t === 'context.create')
+    assert.deepEqual(asked && 'options' in asked ? asked.options : undefined, {
+      allowHosts: ['portal.example.com', '*.insurer.test', '127.0.0.1:18300']
+    })
+
+    const bad = await createSlot(base, { runId: 'c', maxLifetimeSeconds: 600, allowHosts: ['http://x'] })
+    assert.equal(bad.status, 400)
+    holding.close()
+  } finally {
+    shared.close()
+    await relay.close()
+  }
+})
+
 test('the node list says what each node can do, what it is called and whether it is kept for its labels', async () => {
   const { relay, base, wsBase } = await startRelay()
   const node = await connectNode(wsBase, {
