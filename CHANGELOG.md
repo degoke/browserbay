@@ -4,6 +4,8 @@ All notable changes to browserbay are written here. The format follows [Keep a C
 
 ## [Unreleased]
 
+## [0.4.2] - 2026-12-20
+
 ### Fixed
 
 - **chromedp can drive a slot.** chromedp sends `Target.setDiscoverTargets` on every page session while it sets up a tab, and the node refused it with `-32601`. The hub now answers it on a page session, as it does at browser level. The session then gets `Target.targetCreated`, `targetInfoChanged`, and `targetDestroyed` for the targets of its own run only. `chromedp.WaitNewTarget` works too. The browser tests now run a real chromedp program (`test/chromedp`) on both isolations.
@@ -122,7 +124,8 @@ First release.
 - **Docker images**, `ghcr.io/degoke/browserbay` (Chromium included) and `ghcr.io/degoke/browserbay-relay`, and a Compose file.
 - A protocol version check between the relay and its nodes.
 
-[Unreleased]: https://github.com/degoke/browserbay/compare/v0.4.1...HEAD
+[Unreleased]: https://github.com/degoke/browserbay/compare/v0.4.2...HEAD
+[0.4.2]: https://github.com/degoke/browserbay/compare/v0.4.1...v0.4.2
 [0.4.1]: https://github.com/degoke/browserbay/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/degoke/browserbay/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/degoke/browserbay/compare/v0.2.2...v0.3.0
