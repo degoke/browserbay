@@ -94,3 +94,21 @@ curl https://browsers.example.com/v1/slots/$SLOT_ID -H "x-browserbay-token: $TOK
 ```
 
 `200` while the browser is reachable, `404` when it is gone, and `503` while its node reconnects.
+
+## Open a tunnel
+
+`CONNECT host:port` to the relay opens a TCP tunnel to that target, through a node that carries a label you name. See [Open tunnels to a site's network](/docs/deploy/split/#open-tunnels-to-a-sites-network).
+
+| Header                    | Value                                                                                   |
+| ------------------------- | --------------------------------------------------------------------------------------- |
+| `Proxy-Authorization`     | `Bearer <key>`, or `Basic` with the label as the user name and the key as the password. |
+| `X-Browserbay-Node-Label` | The node's label. Not needed when the `Basic` user name gives it.                       |
+
+| Status | Meaning                                                                                     |
+| ------ | ------------------------------------------------------------------------------------------- |
+| 200    | The tunnel is open. Bytes after the blank line go to the target.                            |
+| 400    | The target is not `host:port`, or the label is missing.                                     |
+| 403    | The key may not use the label (`BROWSERBAY_TUNNEL_KEYS`), or every node refused the target. |
+| 407    | The key is missing or wrong.                                                                |
+| 502    | No node could open the tunnel.                                                              |
+| 503    | No node with the label that opens tunnels is connected.                                     |

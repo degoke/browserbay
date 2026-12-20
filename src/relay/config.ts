@@ -96,6 +96,45 @@ function assertDistinct(entries: ApiKeyEntry[]) {
   }
 }
 
+export interface TunnelGrant {
+  /** The name of an API key (`default` for BROWSERBAY_API_KEY). */
+  key: string
+  /** The node labels it may open tunnels through. */
+  labels: string[]
+}
+
+/**
+ * `keyname:label+label`, comma-separated: which API keys may open tunnels, and through nodes with which labels. A key that is not
+ * listed opens none. Each key name must be one the relay has.
+ */
+export function parseTunnelKeys(value: string, keys: ApiKeyEntry[]): TunnelGrant[] {
+  const bad = (why: string) =>
+    new ConfigError(`BROWSERBAY_TUNNEL_KEYS must be comma-separated keyname:label+label entries (${why})`)
+  const grants = value
+    .split(',')
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .map((part): TunnelGrant => {
+      const [key = '', labelText = '', ...extra] = part.split(':').map((field) => field.trim())
+      if (extra.length > 0) throw bad(`too many fields in "${key}"`)
+      if (!keys.some((entry) => entry.id === key)) throw bad(`"${key}" is not the name of an API key`)
+      const labels = labelText
+        .split('+')
+        .map((label) => label.trim())
+        .filter(Boolean)
+      if (labels.length === 0) throw bad(`"${key}" names no label`)
+      const badLabel = labels.find((label) => label.length > LABEL_LIMITS.maxLength || !NAME_PATTERN.test(label))
+      if (badLabel !== undefined) throw bad(`"${badLabel}" is not a valid label`)
+      return { key, labels: [...new Set(labels)] }
+    })
+  const seen = new Set<string>()
+  for (const grant of grants) {
+    if (seen.has(grant.key)) throw bad(`"${grant.key}" is listed more than once`)
+    seen.add(grant.key)
+  }
+  return grants
+}
+
 const NO_KEY_PROBLEM = 'BROWSERBAY_API_KEY: Required (or BROWSERBAY_API_KEYS, to give each service its own)'
 
 /**
@@ -131,7 +170,9 @@ const relayEnvSchema = z.object({
   BROWSERBAY_ENROLLMENT_SECRETS: z.string().min(1),
   BROWSERBAY_MAX_ACQUIRE_WAIT_MS: z.coerce.number().int().min(0).max(300_000).default(60_000),
   /** The private key (a JWK) whose public half the relay publishes for Web Bot Auth. Empty means it publishes none. */
-  BROWSERBAY_WEB_BOT_AUTH_KEY: z.string().default('')
+  BROWSERBAY_WEB_BOT_AUTH_KEY: z.string().default(''),
+  /** Which API keys may open tunnels, through nodes with which labels. Empty: none may. */
+  BROWSERBAY_TUNNEL_KEYS: z.string().default('')
 })
 
 /** The listen address: an IP address or `localhost`, or undefined for every interface. */
@@ -156,10 +197,12 @@ function webBotAuthKeyOf(text: string) {
 export function parseRelayConfig(env: NodeJS.ProcessEnv = process.env) {
   const parsed = relayEnvSchema.safeParse(env)
   if (!parsed.success) throw new ConfigError(`Invalid relay configuration: ${problemsOf(parsed.error, env)}`)
+  const apiKeys = collectApiKeys(parsed.data, 'Invalid relay configuration')
   return {
     port: parsed.data.PORT,
     host: hostOf(parsed.data.BROWSERBAY_HOST),
-    apiKeys: collectApiKeys(parsed.data, 'Invalid relay configuration'),
+    apiKeys,
+    tunnelKeys: parseTunnelKeys(parsed.data.BROWSERBAY_TUNNEL_KEYS, apiKeys),
     enrollmentSecrets: parseEnrollmentSecrets(parsed.data.BROWSERBAY_ENROLLMENT_SECRETS),
     maxAcquireWaitMs: parsed.data.BROWSERBAY_MAX_ACQUIRE_WAIT_MS,
     webBotAuthKey: webBotAuthKeyOf(parsed.data.BROWSERBAY_WEB_BOT_AUTH_KEY)
@@ -175,10 +218,12 @@ const boxEnvSchema = relayEnvSchema.extend({
 export function parseBoxConfig(env: NodeJS.ProcessEnv = process.env) {
   const parsed = boxEnvSchema.safeParse(env)
   if (!parsed.success) throw new ConfigError(`Invalid configuration: ${problemsOf(parsed.error, env)}`)
+  const apiKeys = collectApiKeys(parsed.data, 'Invalid configuration')
   return {
     port: parsed.data.PORT,
     host: hostOf(parsed.data.BROWSERBAY_HOST),
-    apiKeys: collectApiKeys(parsed.data, 'Invalid configuration'),
+    apiKeys,
+    tunnelKeys: parseTunnelKeys(parsed.data.BROWSERBAY_TUNNEL_KEYS, apiKeys),
     remoteEnrollmentSecrets: parseEnrollmentSecrets(parsed.data.BROWSERBAY_ENROLLMENT_SECRETS, { allowEmpty: true }),
     maxAcquireWaitMs: parsed.data.BROWSERBAY_MAX_ACQUIRE_WAIT_MS,
     webBotAuthKey: webBotAuthKeyOf(parsed.data.BROWSERBAY_WEB_BOT_AUTH_KEY)

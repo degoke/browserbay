@@ -12,6 +12,7 @@ export async function runRelay(env: NodeJS.ProcessEnv = process.env) {
     apiKeys: config.apiKeys,
     enrollmentSecrets: config.enrollmentSecrets,
     maxAcquireWaitMs: config.maxAcquireWaitMs,
+    tunnelKeys: config.tunnelKeys,
     webBotAuthKey: config.webBotAuthKey,
     logger: { info: log('info'), warn: log('warn') }
   })

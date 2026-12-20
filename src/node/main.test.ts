@@ -36,6 +36,7 @@ test('node settings: the defaults, and each of the node’s own settings read fr
     display: 'host',
     hideWebdriver: true,
     trustedSpki: [],
+    tunnelAllow: [],
     labels: [],
     exclusive: false,
     sandbox: true,

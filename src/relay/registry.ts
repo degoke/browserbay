@@ -536,6 +536,14 @@ export function createNodeRegistry(options: RegistryOptions = {}) {
         : null
     },
 
+    /** Connected nodes that open tunnels and carry `label`, least loaded first. */
+    tunnelNodes(label: string): Array<{ id: string; link: NodeLink }> {
+      return [...nodes.values()]
+        .filter((node) => node.link && !node.draining && node.features.has('tunnel') && node.labels.has(label))
+        .sort((a, b) => a.slots.size - b.slots.size)
+        .map((node) => ({ id: node.id, link: node.link! }))
+    },
+
     listNodes(): NodeSummary[] {
       return [...nodes.values()].map((node) => ({
         nodeId: node.id,

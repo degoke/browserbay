@@ -5,7 +5,9 @@
  *   - one long-lived CONTROL socket (wss://relay/v1/nodes/connect): authenticates in its first frame, sends
  *     heartbeats that list the node's contexts, and receives context.create / context.release / stream.open;
  *   - one short-lived STREAM socket (wss://relay/v1/nodes/stream/<id>) per client CDP connection, dialled when the relay
- *     asks for it and bound to that run's virtual browser (scope.ts). It carries raw DevTools JSON and nothing else.
+ *     asks for it and bound to that run's virtual browser (scope.ts). It carries raw DevTools JSON and nothing else;
+ *   - with a tunnel host (BROWSERBAY_TUNNEL_ALLOW), one STREAM socket per tunnel the relay asks for, carrying the bytes of one
+ *     TCP connection to a target the operator lists, in binary frames.
  *
  * It owns the leases that stop a crashed client from leaking browsers: every context closes itself after the maximum
  * lifetime the relay gave it, even while the relay is unreachable. Contexts survive a relay outage or restart (a run
@@ -14,6 +16,7 @@
  * No dependencies: it uses Node's built-in WebSocket client.
  */
 
+import type { Socket } from 'node:net'
 import { createBacklogGuard } from '../backlog-guard.js'
 import {
   CLOSE,
@@ -25,6 +28,7 @@ import {
 } from '../protocol.js'
 import { featuresFor, parseNodeSlotOptions, SlotRefusedError } from '../slot-options.js'
 import type { RunHost, ScopeClient } from './scope.js'
+import { TunnelRefusedError, type TunnelHost } from './tunnel.js'
 
 const OPEN = 1
 
@@ -131,6 +135,10 @@ export interface AgentOptions {
   labels?: string[]
   /** Only take slots that ask for one of this node's labels. */
   exclusive?: boolean
+  /** Opens the TCP tunnels the relay asks for. Left out, the node opens none. */
+  tunnel?: TunnelHost
+  /** The most tunnels open at once (default 64). */
+  maxTunnels?: number
   heartbeatMs?: number
   reconnectMinMs?: number
   reconnectMaxMs?: number
@@ -174,6 +182,8 @@ export function startAgent({
   features = [],
   labels = [],
   exclusive = false,
+  tunnel,
+  maxTunnels = 64,
   heartbeatMs = 5000,
   reconnectMinMs = 500,
   reconnectMaxMs = 15_000,
@@ -329,6 +339,8 @@ export function startAgent({
         return void releaseContext(message.slotId, 'released by the relay')
       case 'stream.open':
         return openStream(message)
+      case 'tunnel.open':
+        return void openTunnel(message)
       default:
         return
     }
@@ -439,6 +451,74 @@ export function startAgent({
     }
     socket.addEventListener('close', finish)
     socket.addEventListener('error', finish)
+  }
+
+  // ---- tunnels ----------------------------------------------------------------------------------------------
+
+  let tunnels = 0
+
+  async function openTunnel({ streamId, host, port }: Extract<RelayToNode, { t: 'tunnel.open' }>) {
+    const fail = (message: string, refused = false) =>
+      sendControl({ t: 'stream.failed', streamId: String(streamId), message, ...(refused ? { refused } : {}) })
+    if (!tunnel) return fail('This node opens no tunnels', true)
+    if (draining) return fail('This node is draining')
+    if (tunnels >= maxTunnels) return fail('This node has too many tunnels open')
+    tunnels++
+    let target: Socket
+    try {
+      target = await tunnel.open(String(host), Number(port))
+    } catch (error) {
+      tunnels--
+      const refused = error instanceof TunnelRefusedError
+      log(refused ? 'warn' : 'info', 'A tunnel was not opened', {
+        host: String(host).slice(0, 100),
+        port,
+        error: String(error)
+      })
+      return fail(error instanceof Error ? error.message : 'The tunnel could not be opened', refused)
+    }
+    log('info', 'Tunnel opened', { host, port })
+    const socket = new WebSocketImpl(urlFor(RELAY_PATHS.nodeStream(String(streamId))))
+    socket.binaryType = 'arraybuffer'
+    streams.add(socket)
+    let resume: NodeJS.Timeout | undefined
+    let done = false
+    const finish = () => {
+      if (done) return
+      done = true
+      tunnels--
+      clearInterval(resume)
+      streams.delete(socket)
+      target.destroy()
+      if (socket.readyState <= OPEN) socket.close(1000, 'The tunnel closed')
+    }
+    target.pause()
+    socket.addEventListener('open', () => {
+      target.on('data', (chunk: Buffer) => {
+        if (socket.readyState !== OPEN) return
+        socket.send(chunk)
+        // A slow relay must not grow this node's memory: stop reading the target until the socket has sent what it holds.
+        if (socket.bufferedAmount > maxBufferedBytes && !resume) {
+          target.pause()
+          resume = setInterval(() => {
+            if (socket.bufferedAmount > maxBufferedBytes / 2) return
+            clearInterval(resume)
+            resume = undefined
+            target.resume()
+          }, 20)
+        }
+      })
+      target.resume()
+    })
+    socket.addEventListener('message', (event) => {
+      const data = event.data
+      if (data instanceof ArrayBuffer) target.write(Buffer.from(data))
+      else if (typeof data === 'string') target.write(data)
+    })
+    socket.addEventListener('close', finish)
+    socket.addEventListener('error', finish)
+    target.on('close', finish)
+    target.on('error', finish)
   }
 
   // ---- lifecycle --------------------------------------------------------------------------------------------

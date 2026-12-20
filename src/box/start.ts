@@ -51,6 +51,7 @@ export async function runBox(env: NodeJS.ProcessEnv = process.env) {
       ...config.remoteEnrollmentSecrets
     ],
     maxAcquireWaitMs: config.maxAcquireWaitMs,
+    tunnelKeys: config.tunnelKeys,
     webBotAuthKey: config.webBotAuthKey,
     logger: { info: jsonLog('info'), warn: jsonLog('warn') }
   })

@@ -88,6 +88,10 @@ slot, err := box.Acquire(ctx, browserbay.AcquireOptions{
 
 `Options` also takes `Namespace`, `AllowOtherBoxes` (a list of addresses a stored slot may name), `AllowAnyBox`, `HTTPClient`, `Logger`, `Now` and `RetryDelay`.
 
+## Tunnels
+
+`box.DialTunnel(ctx, label, "ehr.local:443")` opens a TCP connection to a host on a site's network, through a node that carries the label. `box.TunnelTransport(label)` returns an `*http.Transport` that does this for every request, with TLS end to end to the target. They fail with `ErrForbidden` when the box or the node refuses, and with `ErrUnsupported` when the box, or a proxy in front of it, does not take `CONNECT`. See [Open tunnels to a site's network](/docs/deploy/split/#open-tunnels-to-a-sites-network).
+
 ## Things that differ from the Node client
 
 - **Zero means the default.** To ask for the opposite use `browserbay.NoWait` (do not wait for a free slot), `browserbay.NoGrace` (reap slots of any age) and `browserbay.NoRetryDelay`.

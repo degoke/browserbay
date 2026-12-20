@@ -1,8 +1,8 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
-import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
-import type { AddressInfo } from 'node:net'
+import { createServer, STATUS_CODES, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
+import type { AddressInfo, Socket } from 'node:net'
 import type { Duplex } from 'node:stream'
-import { WebSocket, WebSocketServer, type RawData } from 'ws'
+import { createWebSocketStream, WebSocket, WebSocketServer, type RawData } from 'ws'
 import { createBacklogGuard } from '../backlog-guard.js'
 import {
   AllocationAbortedError,
@@ -25,12 +25,15 @@ import {
 } from '../slot-options.js'
 import {
   CLOSE,
+  LABEL_LIMITS,
+  NAME_PATTERN,
   NODE_LIMITS,
   SIGNING_KEY_FEATURE,
   NODE_PROTOCOL_VERSION,
   RELAY_PATHS,
   SLOT_LIMITS,
   TOKEN_HEADER,
+  TUNNEL_LABEL_HEADER,
   type CreateSlotRequest,
   type CreateSlotResponse,
   type ListNodesResponse,
@@ -38,6 +41,7 @@ import {
   type NodeContextReport,
   type NodeToRelay,
   type RelayErrorResponse,
+  type RelayToNode,
   type SlotStatusResponse
 } from '../protocol.js'
 
@@ -101,6 +105,8 @@ export interface RelayOptions {
    * published, and a slot that asks to be signed goes to any node that signs.
    */
   webBotAuthKey?: string
+  /** Which API keys (by name) may open tunnels, through nodes with which labels. A key not listed opens none. */
+  tunnelKeys?: Array<{ key: string; labels: string[] }>
   sweepMs?: number
   logger?: RelayLogger
   now?: () => number
@@ -171,6 +177,31 @@ export function labelsFor(enrollment: EnrollmentSecret, declared: string[]) {
   }
 }
 
+/** A node will not open this tunnel (`stream.failed` with `refused`), as opposed to failing to. */
+class StreamRefusedError extends Error {}
+
+/** The target of a `CONNECT`: `host:port`, with an IPv6 address in brackets. */
+function connectTarget(url: string | undefined) {
+  const match = /^(\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9_.-]{1,253}):(\d{1,5})$/.exec(url ?? '')
+  const port = Number(match?.[2])
+  if (!match || port < 1 || port > 65_535) return undefined
+  return { host: match[1]!.replace(/^\[(.*)\]$/, '$1'), port }
+}
+
+/** The key and label a `CONNECT` presents: `Bearer <key>` with the label in its own header, or Basic `<label>:<key>`. */
+function tunnelCredentials(req: IncomingMessage) {
+  const header = req.headers['proxy-authorization']
+  const named = req.headers[TUNNEL_LABEL_HEADER]
+  const label = typeof named === 'string' ? named.trim() : undefined
+  if (typeof header !== 'string') return undefined
+  if (header.startsWith('Bearer ')) return { key: header.slice(7), label }
+  if (!header.startsWith('Basic ')) return undefined
+  const decoded = Buffer.from(header.slice(6), 'base64').toString('utf8')
+  const colon = decoded.indexOf(':')
+  if (colon < 0) return undefined
+  return { key: decoded.slice(colon + 1), label: label || decoded.slice(0, colon) || undefined }
+}
+
 interface PendingStream {
   resolve: (socket: WebSocket) => void
   reject: (error: Error) => void
@@ -226,7 +257,11 @@ export function createRelayServer(options: RelayOptions) {
   const authenticateKey = (req: IncomingMessage) => {
     const header = req.headers.authorization
     if (typeof header !== 'string' || !header.startsWith('Bearer ')) return undefined
-    const presented = hashToken(header.slice(7))
+    return matchKey(header.slice(7))
+  }
+  /** The key whose hash matches a presented secret, or undefined. */
+  const matchKey = (secret: string) => {
+    const presented = hashToken(secret)
     let matched: ApiKeyEntry | undefined
     // No early exit: how long this takes must not depend on which key matched.
     for (const entry of apiKeys) if (safeEqual(presented, entry.sha256.toLowerCase())) matched = entry
@@ -500,7 +535,8 @@ export function createRelayServer(options: RelayOptions) {
           if (!pending) return
           clearTimeout(pending.timer)
           pendingStreams.delete(String(message.streamId))
-          pending.reject(new Error(String(message.message ?? 'The node could not open the stream')))
+          const said = String(message.message ?? 'The node could not open the stream')
+          pending.reject(message.refused === true ? new StreamRefusedError(said) : new Error(said))
           return
         }
         default:
@@ -513,6 +549,11 @@ export function createRelayServer(options: RelayOptions) {
 
   /** Asks the slot's node for a stream socket and resolves with it once the node has dialled in. */
   function requestStream(slotId: string, link: NodeLink) {
+    return requestNodeStream(link, (streamId) => ({ t: 'stream.open', streamId, slotId }))
+  }
+
+  /** Asks a node to dial a stream socket for what `ask` says, and resolves with the socket once it has. */
+  function requestNodeStream(link: NodeLink, ask: (streamId: string) => RelayToNode) {
     const streamId = randomBytes(24).toString('base64url')
     let cancel = () => undefined as void
     const promise = new Promise<WebSocket>((resolve, reject) => {
@@ -525,7 +566,7 @@ export function createRelayServer(options: RelayOptions) {
         clearTimeout(timer)
         pendingStreams.delete(streamId)
       }
-      link.send({ t: 'stream.open', streamId, slotId })
+      link.send(ask(streamId))
     })
     return { promise, cancel: () => cancel() }
   }
@@ -597,9 +638,97 @@ export function createRelayServer(options: RelayOptions) {
       })
   }
 
+  // ---- tunnels -------------------------------------------------------------------------------------------------
+
+  const tunnelGrants = new Map((options.tunnelKeys ?? []).map((grant) => [grant.key, new Set(grant.labels)]))
+  const tunnelSockets = new Set<Socket>()
+
+  function answerConnect(socket: Duplex, status: number, error: RelayErrorResponse['error'], message?: string) {
+    const body = JSON.stringify(message === undefined ? { error } : { error, message })
+    const challenge = status === 407 ? 'Proxy-Authenticate: Basic realm="browserbay"\r\n' : ''
+    socket.end(
+      `HTTP/1.1 ${status} ${STATUS_CODES[status]}\r\n${challenge}Content-Type: application/json\r\n` +
+        `Content-Length: ${Buffer.byteLength(body)}\r\nConnection: close\r\n\r\n${body}`
+    )
+  }
+
+  /**
+   * `CONNECT host:port`: a TCP tunnel through a node that carries the label the caller names and lists the target
+   * (BROWSERBAY_TUNNEL_ALLOW). The caller's API key must be allowed that label (BROWSERBAY_TUNNEL_KEYS). The relay sees only the
+   * bytes of the connection, and TLS to the target runs end to end.
+   */
+  async function handleConnect(req: IncomingMessage, socket: Socket, head: Buffer) {
+    socket.on('error', () => undefined)
+    const credentials = tunnelCredentials(req)
+    const key = credentials ? matchKey(credentials.key) : undefined
+    if (!key) return answerConnect(socket, 407, 'unauthorized')
+    const target = connectTarget(req.url)
+    if (!target) return answerConnect(socket, 400, 'invalid_request', 'CONNECT needs host:port')
+    const label = credentials!.label
+    if (!label || label.length > LABEL_LIMITS.maxLength || !NAME_PATTERN.test(label)) {
+      return answerConnect(
+        socket,
+        400,
+        'invalid_request',
+        `A tunnel needs the label of its node, in ${TUNNEL_LABEL_HEADER} or as the proxy user name`
+      )
+    }
+    if (!tunnelGrants.get(key.id)?.has(label)) {
+      logger.warn?.('A tunnel was refused: the key may not use this label', { key: key.id, label })
+      return answerConnect(socket, 403, 'forbidden', 'This API key may not open tunnels through nodes with this label')
+    }
+    const candidates = registry.tunnelNodes(label)
+    if (candidates.length === 0) {
+      return answerConnect(socket, 503, 'node_unavailable', 'No node with this label that opens tunnels is connected')
+    }
+    let gone = false
+    socket.once('close', () => (gone = true))
+    let refusal: string | undefined
+    for (const node of candidates) {
+      if (gone) return
+      const request = requestNodeStream(node.link, (streamId) => ({ t: 'tunnel.open', streamId, ...target }))
+      let stream: WebSocket
+      try {
+        stream = await request.promise
+      } catch (error) {
+        if (error instanceof StreamRefusedError) refusal = error.message
+        continue
+      }
+      if (gone) return void stream.close(1000, 'The client is gone')
+      logger.info?.('Tunnel opened', { key: key.id, label, nodeId: node.id, host: target.host, port: target.port })
+      return pipeTunnel(socket, stream, head)
+    }
+    if (refusal !== undefined) {
+      const said = refusal
+        .replace(/[^\x20-\x7e]+/g, ' ')
+        .trim()
+        .slice(0, 200)
+      return answerConnect(socket, 403, 'forbidden', `A node refused the tunnel: "${said}"`)
+    }
+    answerConnect(socket, 502, 'node_unavailable', 'No node could open the tunnel')
+  }
+
+  function pipeTunnel(socket: Socket, stream: WebSocket, head: Buffer) {
+    tunnelSockets.add(socket)
+    const duplex = createWebSocketStream(stream)
+    const end = () => {
+      tunnelSockets.delete(socket)
+      socket.destroy()
+      duplex.destroy()
+    }
+    duplex.on('error', end)
+    duplex.on('close', end)
+    socket.on('close', end)
+    socket.write('HTTP/1.1 200 Connection established\r\n\r\n')
+    if (head.length > 0) duplex.write(head)
+    socket.pipe(duplex).pipe(socket)
+  }
+
   // ---- server --------------------------------------------------------------------------------------------------
 
   const server: Server = createServer((req, res) => void handleHttp(req, res))
+
+  server.on('connect', (req, socket, head) => void handleConnect(req, socket as Socket, head))
 
   server.on('upgrade', (req, socket, head) => {
     const path = pathOf(req)
@@ -646,6 +775,7 @@ export function createRelayServer(options: RelayOptions) {
       pendingStreams.clear()
       for (const wss of [nodeWss, streamWss, clientWss])
         for (const socket of wss.clients) socket.close(1001, 'The relay is stopping')
+      for (const socket of tunnelSockets) socket.destroy()
       await new Promise<void>((resolve) => {
         server.close(() => resolve())
         server.closeAllConnections?.()
