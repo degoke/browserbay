@@ -4,6 +4,8 @@ All notable changes to browserbay are written here. The format follows [Keep a C
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-20
+
 ### Added
 
 - **Labels bound to an enrollment secret.** A `BROWSERBAY_ENROLLMENT_SECRETS` entry can name the labels that its nodes may carry, and make them exclusive: `org1:<sha256>:site-org1:exclusive`. Join several labels with `+`. The relay drops any other label that the node declares, and logs a warning. A node that declares no labels gets the entry's labels. `browserbay secret org1 --labels site-org1 --exclusive` prints such an entry. An entry without labels works as before.
@@ -105,7 +107,8 @@ First release.
 - **Docker images**, `ghcr.io/degoke/browserbay` (Chromium included) and `ghcr.io/degoke/browserbay-relay`, and a Compose file.
 - A protocol version check between the relay and its nodes.
 
-[Unreleased]: https://github.com/degoke/browserbay/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/degoke/browserbay/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/degoke/browserbay/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/degoke/browserbay/compare/v0.2.2...v0.3.0
 [0.2.2]: https://github.com/degoke/browserbay/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/degoke/browserbay/compare/v0.2.0...v0.2.1
