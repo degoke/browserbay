@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { isIP } from 'node:net'
 import { z } from 'zod'
 import { ConfigError, LABEL_LIMITS, NAME_PATTERN, quotaProblem } from '../protocol.js'
 import { parseSigningKey } from '../web-bot-auth.js'
@@ -122,6 +123,8 @@ function problemsOf(error: z.ZodError, env: NodeJS.ProcessEnv) {
 
 const relayEnvSchema = z.object({
   PORT: z.coerce.number().int().min(1).max(65535).default(8788),
+  /** The address to listen on. Empty means every interface. */
+  BROWSERBAY_HOST: z.string().default(''),
   /** Optional on its own: BROWSERBAY_API_KEYS may be all there is. At least one of the two is checked after parsing. */
   BROWSERBAY_API_KEY: z.preprocess((value) => (value === '' ? undefined : value), z.string().min(16).optional()),
   BROWSERBAY_API_KEYS: z.string().default(''),
@@ -130,6 +133,16 @@ const relayEnvSchema = z.object({
   /** The private key (a JWK) whose public half the relay publishes for Web Bot Auth. Empty means it publishes none. */
   BROWSERBAY_WEB_BOT_AUTH_KEY: z.string().default('')
 })
+
+/** The listen address: an IP address or `localhost`, or undefined for every interface. */
+function hostOf(text: string) {
+  const host = text.trim().replace(/^\[(.*)\]$/, '$1')
+  if (!host) return undefined
+  if (host !== 'localhost' && isIP(host) === 0) {
+    throw new ConfigError('BROWSERBAY_HOST must be an IP address (such as 127.0.0.1 or ::1) or localhost')
+  }
+  return host
+}
 
 /** The Web Bot Auth key, checked now so a bad one stops the process at start-up, or undefined for none. */
 function webBotAuthKeyOf(text: string) {
@@ -145,6 +158,7 @@ export function parseRelayConfig(env: NodeJS.ProcessEnv = process.env) {
   if (!parsed.success) throw new ConfigError(`Invalid relay configuration: ${problemsOf(parsed.error, env)}`)
   return {
     port: parsed.data.PORT,
+    host: hostOf(parsed.data.BROWSERBAY_HOST),
     apiKeys: collectApiKeys(parsed.data, 'Invalid relay configuration'),
     enrollmentSecrets: parseEnrollmentSecrets(parsed.data.BROWSERBAY_ENROLLMENT_SECRETS),
     maxAcquireWaitMs: parsed.data.BROWSERBAY_MAX_ACQUIRE_WAIT_MS,
@@ -163,6 +177,7 @@ export function parseBoxConfig(env: NodeJS.ProcessEnv = process.env) {
   if (!parsed.success) throw new ConfigError(`Invalid configuration: ${problemsOf(parsed.error, env)}`)
   return {
     port: parsed.data.PORT,
+    host: hostOf(parsed.data.BROWSERBAY_HOST),
     apiKeys: collectApiKeys(parsed.data, 'Invalid configuration'),
     remoteEnrollmentSecrets: parseEnrollmentSecrets(parsed.data.BROWSERBAY_ENROLLMENT_SECRETS, { allowEmpty: true }),
     maxAcquireWaitMs: parsed.data.BROWSERBAY_MAX_ACQUIRE_WAIT_MS,

@@ -153,14 +153,15 @@ JSON.stringify(slot)   // what to save to come back to this browser later (it co
 
 ### All-in-one (`browserbay start`, the default command)
 
-| Variable                         | Default | Meaning                                                                                                                                                  |
-| -------------------------------- | ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `BROWSERBAY_API_KEY`             | —       | An unrestricted key, at least 16 characters. `openssl rand -base64 24` makes one. At least one of this and the next is required.                         |
-| `BROWSERBAY_API_KEYS`            | —       | Keys for several services, each optionally confined to a namespace with a quota: see Several API keys.                                                   |
-| `PORT`                           | `8788`  | Where the relay listens.                                                                                                                                 |
-| `BROWSERBAY_MAX_CONTEXTS`        | `5`     | Concurrent slots (with `BROWSERBAY_ISOLATION=process`, concurrent Chromium processes). Size it to the machine's memory, and measure with your own pages. |
-| `BROWSERBAY_MAX_ACQUIRE_WAIT_MS` | `60000` | The longest a client may wait for a free slot, whatever it asks for.                                                                                     |
-| `BROWSERBAY_ENROLLMENT_SECRETS`  | —       | Optional: `name:sha256[:labels[:exclusive]]` entries that let remote nodes join this box (below).                                                        |
+| Variable                         | Default         | Meaning                                                                                                                                                  |
+| -------------------------------- | --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `BROWSERBAY_API_KEY`             | —               | An unrestricted key, at least 16 characters. `openssl rand -base64 24` makes one. At least one of this and the next is required.                         |
+| `BROWSERBAY_API_KEYS`            | —               | Keys for several services, each optionally confined to a namespace with a quota: see Several API keys.                                                   |
+| `PORT`                           | `8788`          | Where the relay listens.                                                                                                                                 |
+| `BROWSERBAY_HOST`                | every interface | The address the relay listens on, such as `127.0.0.1`. The box's own node dials this address.                                                            |
+| `BROWSERBAY_MAX_CONTEXTS`        | `5`             | Concurrent slots (with `BROWSERBAY_ISOLATION=process`, concurrent Chromium processes). Size it to the machine's memory, and measure with your own pages. |
+| `BROWSERBAY_MAX_ACQUIRE_WAIT_MS` | `60000`         | The longest a client may wait for a free slot, whatever it asks for.                                                                                     |
+| `BROWSERBAY_ENROLLMENT_SECRETS`  | —               | Optional: `name:sha256[:labels[:exclusive]]` entries that let remote nodes join this box (below).                                                        |
 
 Plus the node settings listed under the split deployment below (`BROWSERBAY_NODE_ID`, `BROWSERBAY_CHROMIUM_SANDBOX`, …). Give the container a restart policy of "always": the process leaves when Chromium does, and comes back with an empty box. `docker stop` and Compose give a container 10 seconds by default, less than the 120 a node waits for slots in use, so set `--stop-timeout` (Compose: `stop_grace_period`) to match `BROWSERBAY_DRAIN_SECONDS` plus a margin.
 

@@ -7,6 +7,7 @@ All notable changes to browserbay are written here. The format follows [Keep a C
 ### Added
 
 - **Labels bound to an enrollment secret.** A `BROWSERBAY_ENROLLMENT_SECRETS` entry can name the labels that its nodes may carry, and make them exclusive: `org1:<sha256>:site-org1:exclusive`. Join several labels with `+`. The relay drops any other label that the node declares, and logs a warning. A node that declares no labels gets the entry's labels. `browserbay secret org1 --labels site-org1 --exclusive` prints such an entry. An entry without labels works as before.
+- **`BROWSERBAY_HOST`**, the address the relay listens on (an IP address or `localhost`). Set it to `127.0.0.1` to keep a box that uses the host's network off the other interfaces. Empty is every interface, as before. The image's health check and the box's own node use this address.
 
 ### Security
 
