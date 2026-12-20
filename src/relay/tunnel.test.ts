@@ -187,17 +187,29 @@ test('a key with quota 0 opens the tunnels its grant allows and acquires no slot
   assert.equal(await roundTrip(socket, 'GET /fhir/Patient'), 'GET /fhir/Patient')
 })
 
-test('a node’s tunnel host: a name may resolve to a private address, never to loopback or link-local', async () => {
+test('a node’s tunnel host: a name may resolve to a private address, never to loopback, link-local or metadata', async () => {
   const host = (addresses: string[]) =>
     createTunnelHost({ allow: ['ehr.local:443'], lookup: async () => addresses, connectTimeoutMs: 200 })
-  for (const address of ['127.0.0.1', '169.254.169.254', '::1', 'fe80::1']) {
+  for (const address of [
+    '127.0.0.1',
+    '169.254.169.254',
+    '::1',
+    'fe80::1',
+    'fd00:ec2::254',
+    '100.100.100.200',
+    '::ffff:100.100.100.200',
+    '64:ff9b::6464:64c8'
+  ]) {
     await assert.rejects(host([address]).open('ehr.local', 443), TunnelRefusedError, address)
   }
   // A private address is tried: what fails is the connection (nothing listens there), not the node's rule.
-  await assert.rejects(
-    host(['10.255.255.1']).open('ehr.local', 443),
-    (error: Error) => !(error instanceof TunnelRefusedError)
-  )
+  for (const addresses of [['10.255.255.1'], ['100.100.100.200', '100.64.255.1'], ['fd00:ec2::254', 'fd12::1']]) {
+    await assert.rejects(
+      host(addresses).open('ehr.local', 443),
+      (error: Error) => !(error instanceof TunnelRefusedError),
+      addresses.join(' ')
+    )
+  }
 })
 
 test('a tunnel to any other target, a private address or the metadata service is refused by the node', async () => {

@@ -4,6 +4,8 @@ import {
   isForbiddenIp,
   isForbiddenProxyHost,
   isPrivateAddress,
+  isMetadataAddress,
+  isRefusedForTunnel,
   isRefusedOnPrivateNetwork,
   parseProxyServer,
   proxyRulesAllowed
@@ -184,6 +186,24 @@ test('a name held to allowed hosts may not resolve to a private, loopback, link-
   }
 })
 
+test('isMetadataAddress: the metadata services that sit on a private network, in every spelling', () => {
+  for (const ip of [
+    '100.100.100.200',
+    '::ffff:100.100.100.200',
+    '::100.100.100.200',
+    '64:ff9b::6464:64c8',
+    'fd00:ec2::254'
+  ]) {
+    assert.ok(isMetadataAddress(ip), ip)
+    assert.ok(isRefusedForTunnel(ip), ip)
+  }
+  for (const ip of ['100.100.100.201', '100.64.0.1', 'fd00:ec2::253', 'fd12::1', '10.0.0.1', 'example.com']) {
+    assert.ok(!isMetadataAddress(ip), ip)
+  }
+  for (const ip of ['127.0.0.1', '169.254.169.254', 'fe80::1']) assert.ok(isRefusedForTunnel(ip), ip)
+  for (const ip of ['10.0.0.1', '100.64.0.1', 'fd12::1', '93.184.216.34']) assert.ok(!isRefusedForTunnel(ip), ip)
+})
+
 test('isRefusedOnPrivateNetwork: private networks pass, this machine, its link and metadata services do not', () => {
   for (const ip of [
     '10.20.30.40',
@@ -216,7 +236,9 @@ test('isRefusedOnPrivateNetwork: private networks pass, this machine, its link a
     '224.0.0.1',
     'ff02::1',
     '2001:db8::1',
-    '64:ff9b::a00:1'
+    '64:ff9b::a00:1',
+    '::ffff:100.100.100.200',
+    '64:ff9b::6464:64c8'
   ]) {
     assert.ok(isRefusedOnPrivateNetwork(ip), ip)
   }

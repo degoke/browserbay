@@ -3,14 +3,14 @@
  * service's HTTPS to a host on the site's network.
  *
  * The node's operator lists the targets, each with a port. A target that is not on the list is refused. A name on the list is
- * resolved here, and an address it resolves to that is loopback, link-local or the metadata service is refused, so a name
- * cannot be pointed at the node itself. A private address is allowed: a host on the site's network is what a tunnel is for. An
+ * resolved here, and an address it resolves to that is loopback, link-local or a metadata service (169.254.169.254,
+ * fd00:ec2::254, 100.100.100.200) is refused, so a name cannot be pointed at the node itself or at its cloud's credentials. A private address is allowed: a host on the site's network is what a tunnel is for. An
  * address the list names itself is connected to as named.
  */
 import { lookup as dnsLookup } from 'node:dns/promises'
 import { connect, isIP, type Socket } from 'node:net'
 import { allows, canonicalHost, parseAllowEntry, type AllowEntry } from '../host-allowlist.js'
-import { isForbiddenIp } from '../proxy-address.js'
+import { isRefusedForTunnel } from '../proxy-address.js'
 
 /** The target is not one this node opens tunnels to: asking again will not help. */
 export class TunnelRefusedError extends Error {
@@ -31,7 +31,7 @@ export interface TunnelHostOptions {
   connectTimeoutMs?: number
   /** For tests: how a name becomes addresses. */
   lookup?: (host: string) => Promise<string[]>
-  /** For tests: which resolved addresses are refused. Defaults to loopback, unspecified and link-local. */
+  /** For tests: which resolved addresses are refused. Defaults to loopback, unspecified, link-local and metadata. */
   isForbidden?: (ip: string) => boolean
 }
 
@@ -56,7 +56,7 @@ const defaultLookup = async (host: string) =>
   (await dnsLookup(host, { all: true, verbatim: true })).map((entry) => entry.address)
 
 export function createTunnelHost(options: TunnelHostOptions): TunnelHost {
-  const { connectTimeoutMs = 10_000, lookup = defaultLookup, isForbidden = isForbiddenIp } = options
+  const { connectTimeoutMs = 10_000, lookup = defaultLookup, isForbidden = isRefusedForTunnel } = options
   const entries: AllowEntry[] = parseTunnelAllow(options.allow.join(',')).map((entry) => parseAllowEntry(entry)!)
 
   return {

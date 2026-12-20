@@ -104,12 +104,33 @@ export function isPrivateAddress(ip: string): boolean {
 }
 
 /**
+ * True for a cloud metadata service that sits on a private network, where `isForbiddenIp` does not see it: EC2's
+ * fd00:ec2::254 and Alibaba Cloud's 100.100.100.200, in any spelling (IPv4-mapped, IPv4-compatible or NAT64).
+ * 169.254.169.254 is link-local, so `isForbiddenIp` refuses it already.
+ */
+export function isMetadataAddress(ip: string): boolean {
+  const alibaba = ([a, b, c, d]: number[]) => a === 100 && b === 100 && c === 100 && d === 200
+  const v4 = ipv4Parts(ip)
+  if (v4) return alibaba(v4)
+  const v6 = ipv6Bytes(ip)
+  if (!v6) return false
+  const zeros = (from: number, to: number) => v6.slice(from, to).every((byte) => byte === 0)
+  const nat64 = v6[0] === 0 && v6[1] === 0x64 && v6[2] === 0xff && v6[3] === 0x9b && zeros(4, 12)
+  if (zeros(0, 12) || (zeros(0, 10) && v6[10] === 0xff && v6[11] === 0xff) || nat64) return alibaba(v6.slice(12))
+  const ec2 = [0xfd, 0, 0x0e, 0xc2, ...Array<number>(10).fill(0), 0x02, 0x54]
+  return v6.every((byte, index) => byte === ec2[index])
+}
+
+/** What a node's tunnel may not reach through a name: this machine, its link, and the metadata services. */
+export const isRefusedForTunnel = (ip: string): boolean => isForbiddenIp(ip) || isMetadataAddress(ip)
+
+/**
  * True for an address a slot held to its allowed hosts may not reach through a name on a node whose operator lets them be
  * private (BROWSERBAY_ALLOW_PRIVATE_HOSTS): what `isPrivateAddress` refuses, less the private networks (10/8, 172.16/12,
- * 192.168/16, 100.64/10, fc00::/7). This machine, its link and the metadata services stay refused, including the two that sit
- * inside those networks (EC2's fd00:ec2::254, Alibaba Cloud's 100.100.100.200).
+ * 192.168/16, 100.64/10, fc00::/7). This machine, its link and the metadata services stay refused.
  */
 export function isRefusedOnPrivateNetwork(ip: string): boolean {
+  if (isMetadataAddress(ip)) return true
   if (!isPrivateAddress(ip)) return false
   const v4 = ipv4Parts(ip)
   if (v4) return !privateNetworkIPv4(v4)
@@ -117,17 +138,12 @@ export function isRefusedOnPrivateNetwork(ip: string): boolean {
   if (!v6) return true
   const zeros = (from: number, to: number) => v6.slice(from, to).every((byte) => byte === 0)
   if (zeros(0, 10) && v6[10] === 0xff && v6[11] === 0xff) return !privateNetworkIPv4(v6.slice(12))
-  if ((v6[0]! & 0xfe) !== 0xfc) return true
-  const ec2Metadata = [0xfd, 0, 0x0e, 0xc2, ...Array<number>(10).fill(0), 0x02, 0x54]
-  return v6.every((byte, index) => byte === ec2Metadata[index])
+  return (v6[0]! & 0xfe) !== 0xfc
 }
 
-/** 10/8, 172.16/12, 192.168/16 and 100.64/10, without Alibaba Cloud's metadata address. */
-const privateNetworkIPv4 = ([a = 0, b = 0, c = 0, d = 0]: number[]) =>
-  a === 10 ||
-  (a === 172 && b >= 16 && b <= 31) ||
-  (a === 192 && b === 168) ||
-  (a === 100 && b >= 64 && b <= 127 && !(b === 100 && c === 100 && d === 200))
+/** 10/8, 172.16/12, 192.168/16 and 100.64/10. */
+const privateNetworkIPv4 = ([a = 0, b = 0]: number[]) =>
+  a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127)
 
 /** 10/8, 100.64/10, 172.16/12, 192.168/16, 198.18/15, multicast and reserved (224/3), on top of what isForbiddenIp covers. */
 const privateIPv4 = ([a = 0, b = 0]: number[]) =>

@@ -116,7 +116,7 @@ A node can also carry a service's plain HTTPS to a host on its own network, such
 
 The relay sees only the bytes of the connection. TLS runs from the service to the target.
 
-The node refuses a target that is not on its list. It resolves a name itself, and refuses a name that resolves to a loopback, link-local, or metadata address. A name may resolve to a private address, because a host on the site's network is what a tunnel is for. An address on the list is reached as listed.
+The node refuses a target that is not on its list. It resolves a name itself, and refuses a name that resolves to a loopback, link-local, or metadata address (169.254.169.254, fd00:ec2::254, 100.100.100.200). A name may resolve to a private address, because a host on the site's network is what a tunnel is for. An address on the list is reached as listed.
 
 <Aside type="caution">
   Reach the relay directly, or through a load balancer that passes `CONNECT`. Many HTTP reverse proxies and hosting

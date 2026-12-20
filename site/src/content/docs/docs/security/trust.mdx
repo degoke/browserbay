@@ -56,7 +56,7 @@ Tested against real Chromium in `test/allow-hosts.browser.test.ts`.
 A node with `BROWSERBAY_TUNNEL_ALLOW` opens TCP tunnels into its own network ([Open tunnels to a site's network](/docs/deploy/split/#open-tunnels-to-a-sites-network)).
 
 - **Three parties must agree.** The node's operator lists the targets. The relay's operator lets an API key use the node's label (`BROWSERBAY_TUNNEL_KEYS`). The node's enrollment secret carries the label, so another node cannot claim it.
-- **The node refuses a name that resolves to loopback, link-local, or the metadata service.** It allows a private address, because that is where a site's hosts are.
+- **The node refuses a name that resolves to loopback, link-local, or a metadata service** (169.254.169.254, fd00:ec2::254, 100.100.100.200). It allows any other private address, because that is where a site's hosts are.
 - **The relay sees only the bytes.** Use TLS to the target, and check its certificate.
 - **A key for tunnels only takes no browser.** Give it a quota of `0` in `BROWSERBAY_API_KEYS`.
 
