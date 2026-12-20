@@ -70,8 +70,9 @@ jobs:
       - run: pnpm build
 
   # The Go and Python clients, with their own tests (no browser: they run against a fake box).
+  # Pinned: Python 3.9, the oldest the client supports, is not offered on Ubuntu 26.04.
   clients:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
